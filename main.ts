@@ -1129,18 +1129,57 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 		backlinkSources.sort((a, b) => a.basename.localeCompare(b.basename));
 
+		const includeFilter = this.plugin.settings.includeTitleFilter;
+		const excludeFilter = this.plugin.settings.excludeTitlesFilter;
+		const hasTitleFilters = !!(includeFilter && includeFilter.length > 0) ||
+			!!(excludeFilter && excludeFilter.length > 0);
+
+		if (!hasTitleFilters) {
+			this.renderBacklinkSection(container, 'BACKLINKS', backlinkSources, currentFilePath);
+			return;
+		}
+
+		// Split backlinks into those matching the pane's title filters and the rest
+		const matching: TFile[] = [];
+		const other: TFile[] = [];
+		for (const file of backlinkSources) {
+			if (this.titleMatchesFilters(file.basename)) {
+				matching.push(file);
+			} else {
+				other.push(file);
+			}
+		}
+
+		if (matching.length === 0) {
+			this.renderBacklinkSection(container, 'BACKLINKS', other, currentFilePath);
+			return;
+		}
+
+		const renderedMatching = this.renderBacklinkSection(container, 'MATCHING BACKLINKS', matching, currentFilePath);
+		if (renderedMatching && other.length > 0) {
+			this.renderBacklinkSection(container, 'OTHER BACKLINKS', other, currentFilePath);
+		}
+	}
+
+	// Renders one section of backlinks (header + capped file list + more-files note).
+	// Returns false if the pane was disposed mid-render; otherwise true.
+	private renderBacklinkSection(container: HTMLElement, headerText: string, files: TFile[], currentFilePath: string): boolean {
+		if (files.length === 0) {
+			return true;
+		}
+
 		const listContainer = container.createDiv({ cls: 'notes-flat-list' });
 		listContainer.createEl('div', {
 			cls: 'folder-section-header',
-			text: 'BACKLINKS'
+			text: headerText
 		});
 
 		const MAX_FILES_DISPLAY = this.plugin.settings.maxFilesDisplay; // Use the setting value
-		const displayedFiles = backlinkSources.slice(0, MAX_FILES_DISPLAY);
+		const displayedFiles = files.slice(0, MAX_FILES_DISPLAY);
 
 		for (const file of displayedFiles) {
 			if (this.disposed || !this.contentEl.isConnected) {
-				return;
+				return false;
 			}
 			const isCurrentFile = file.path === currentFilePath;
 			const fileContainer = listContainer.createDiv({
@@ -1149,12 +1188,46 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			this.createFileLink(fileContainer, file, currentFilePath, '');
 		}
 
-		if (backlinkSources.length > MAX_FILES_DISPLAY) {
+		if (files.length > MAX_FILES_DISPLAY) {
 			listContainer.createEl('div', {
 				cls: 'more-files-message',
-				text: `Showing ${MAX_FILES_DISPLAY} of ${backlinkSources.length} notes.`
+				text: `Showing ${MAX_FILES_DISPLAY} of ${files.length} notes.`
 			});
 		}
+
+		return true;
+	}
+
+	private titleMatchesFilters(basename: string, skipIncludeFilter = false): boolean {
+		const lowerBasename = basename.toLowerCase();
+
+		// Check exclude filter
+		const excludeFilter = this.plugin.settings.excludeTitlesFilter;
+		if (excludeFilter && excludeFilter.length > 0) {
+			const excludeWords = excludeFilter.split(/[,\s]+/).filter(word => word.trim().length > 0)
+				.map(word => word.trim().toLowerCase());
+
+			if (excludeWords.length > 0 &&
+				excludeWords.some(word => lowerBasename.includes(word))) {
+				return false;
+			}
+		}
+
+		// Check include filter (skip if requested)
+		if (!skipIncludeFilter) {
+			const includesFilter = this.plugin.settings.includeTitleFilter;
+			if (includesFilter && includesFilter.length > 0) {
+				const includeWords = includesFilter.split(/[,\s]+/).filter(word => word.trim().length > 0)
+					.map(word => word.trim().toLowerCase());
+
+				if (includeWords.length > 0 &&
+					!includeWords.some(word => lowerBasename.includes(word))) {
+					return false;
+				}
+			}
+		}
+
+		return true;
 	}
 
 	private applyFilters(files: TFile[], parentFolderPath: string, skipIncludeFilter = false): TFile[] {
@@ -1166,35 +1239,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				return false;
 			}
 
-			const lowerBasename = file.basename.toLowerCase();
-
-			// Check exclude filter
-			const excludeFilter = this.plugin.settings.excludeTitlesFilter;
-			if (excludeFilter && excludeFilter.length > 0) {
-				const excludeWords = excludeFilter.split(/[,\s]+/).filter(word => word.trim().length > 0)
-					.map(word => word.trim().toLowerCase());
-
-				if (excludeWords.length > 0 &&
-					excludeWords.some(word => lowerBasename.includes(word))) {
-					return false;
-				}
-			}
-
-			// Check include filter (skip if requested)
-			if (!skipIncludeFilter) {
-				const includesFilter = this.plugin.settings.includeTitleFilter;
-				if (includesFilter && includesFilter.length > 0) {
-					const includeWords = includesFilter.split(/[,\s]+/).filter(word => word.trim().length > 0)
-						.map(word => word.trim().toLowerCase());
-
-					if (includeWords.length > 0 &&
-						!includeWords.some(word => lowerBasename.includes(word))) {
-						return false;
-					}
-				}
-			}
-
-			return true;
+			return this.titleMatchesFilters(file.basename, skipIncludeFilter);
 		});
 	}
 }
