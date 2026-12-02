@@ -29,7 +29,7 @@ interface CurrentFolderNotesDisplaySettings {
 	biggerText: boolean; // Add this line
 	biggerTextMobileOnly: boolean; // Add this new setting
 	maxFilesDisplay: number; // Add new setting for max files to display
-	showAllFilesOnFilterMismatch: boolean; // Show all files when include filter has no matches
+	filterMismatchBehavior: 'backlinks' | 'allFiles'; // What the pane shows when include filter has no matches
 	autoRefreshInterval: number; // Auto-refresh interval in minutes (0 disables)
 }
 
@@ -45,7 +45,7 @@ const DEFAULT_SETTINGS: Partial<CurrentFolderNotesDisplaySettings> = {
 	biggerText: false,
 	biggerTextMobileOnly: false,
 	maxFilesDisplay: 100, // Default to showing 100 files
-	showAllFilesOnFilterMismatch: true, // Default to showing all files when filter has no matches
+	filterMismatchBehavior: 'backlinks', // Default to showing backlinks of current note when filter has no matches
 	autoRefreshInterval: 10 // Default to refreshing every 10 minutes
 }
 
@@ -260,7 +260,16 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 	}
 
 	async loadSettings() {
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+		const data: any = await this.loadData() ?? {};
+		const isLegacyFilterMismatch = data.filterMismatchBehavior === undefined && data.showAllFilesOnFilterMismatch !== undefined;
+		if (isLegacyFilterMismatch) {
+			data.filterMismatchBehavior = data.showAllFilesOnFilterMismatch ? 'allFiles' : 'backlinks';
+		}
+		delete data.showAllFilesOnFilterMismatch;
+		this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
+		if (isLegacyFilterMismatch) {
+			await this.saveData(this.settings);
+		}
 	}
 
 	async saveSettings() {
@@ -756,9 +765,14 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 		// Check if include filter is set but has no matches
 		const hasIncludeFilter = this.plugin.settings.includeTitleFilter && this.plugin.settings.includeTitleFilter.length > 0;
-		if (files.length === 0 && hasIncludeFilter && this.plugin.settings.showAllFilesOnFilterMismatch && folder) {
-			// Re-fetch files without the include filter to show all files
-			files = this.applyFilters(folder.children.filter((file: any) => file instanceof TFile) as TFile[], parentFolderPath, true);
+		if (files.length === 0 && hasIncludeFilter) {
+			if (this.plugin.settings.filterMismatchBehavior === 'allFiles' && folder) {
+				// Re-fetch files without the include filter to show all files
+				files = this.applyFilters(folder.children.filter((file: any) => file instanceof TFile) as TFile[], parentFolderPath, true);
+			} else if (activeFile) {
+				this.showBacklinksState(container, activeFile, currentFilePath);
+				return;
+			}
 		}
 
 		if (files.length === 0) {
@@ -1092,6 +1106,57 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		}
 	}
 
+	// Helper method to show backlinks of the current note
+	private showBacklinksState(container: HTMLElement, activeFile: TFile, currentFilePath: string): void {
+		const backlinkSources: TFile[] = [];
+		for (const [sourcePath, targets] of Object.entries(this.app.metadataCache.resolvedLinks)) {
+			if (currentFilePath in targets) {
+				const sourceFile = this.app.vault.getAbstractFileByPath(sourcePath);
+				if (sourceFile instanceof TFile) {
+					backlinkSources.push(sourceFile);
+				}
+			}
+		}
+
+		if (backlinkSources.length === 0) {
+			const emptyStateDiv = container.createDiv({ cls: 'empty-state-message' });
+			emptyStateDiv.createEl('p', {
+				text: `No notes link to "${activeFile.basename}".`,
+				cls: 'empty-state-highlight'
+			});
+			return;
+		}
+
+		backlinkSources.sort((a, b) => a.basename.localeCompare(b.basename));
+
+		const listContainer = container.createDiv({ cls: 'notes-flat-list' });
+		listContainer.createEl('div', {
+			cls: 'folder-section-header',
+			text: 'BACKLINKS'
+		});
+
+		const MAX_FILES_DISPLAY = this.plugin.settings.maxFilesDisplay; // Use the setting value
+		const displayedFiles = backlinkSources.slice(0, MAX_FILES_DISPLAY);
+
+		for (const file of displayedFiles) {
+			if (this.disposed || !this.contentEl.isConnected) {
+				return;
+			}
+			const isCurrentFile = file.path === currentFilePath;
+			const fileContainer = listContainer.createDiv({
+				cls: isCurrentFile ? 'file-container current' : 'file-container'
+			});
+			this.createFileLink(fileContainer, file, currentFilePath, '');
+		}
+
+		if (backlinkSources.length > MAX_FILES_DISPLAY) {
+			listContainer.createEl('div', {
+				cls: 'more-files-message',
+				text: `Showing ${MAX_FILES_DISPLAY} of ${backlinkSources.length} notes.`
+			});
+		}
+	}
+
 	private applyFilters(files: TFile[], parentFolderPath: string, skipIncludeFilter = false): TFile[] {
 		// Create a single-pass filter function to avoid multiple array iterations
 		return files.filter(file => {
@@ -1336,12 +1401,14 @@ class CurrentFolderNotesDisplaySettingTab extends PluginSettingTab {
 				}));
 
 		new Setting(contentEl)
-			.setName('Show all files when filter has no matches')
-			.setDesc('When enabled, if the include filter finds no matching files, show all files in the folder instead. When disabled, show only the current file outline when no files match.')
-			.addToggle(toggle => toggle
-				.setValue(this.plugin.settings.showAllFilesOnFilterMismatch)
+			.setName('When filters match nothing')
+			.setDesc('Choose what the pane shows when the include filter finds no matching files.')
+			.addDropdown(dropdown => dropdown
+				.addOption('backlinks', 'Show backlinks of current note')
+				.addOption('allFiles', 'Show all files in folder')
+				.setValue(this.plugin.settings.filterMismatchBehavior)
 				.onChange(async (value) => {
-					this.plugin.settings.showAllFilesOnFilterMismatch = value;
+					this.plugin.settings.filterMismatchBehavior = value as 'backlinks' | 'allFiles';
 					this.debouncedSave();
 				}));
 

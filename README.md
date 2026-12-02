@@ -34,6 +34,7 @@ Customize Current Folder Notes to perfectly match your workflow:
 
 - **Exclude Titles Filter**: Hide specific notes (e.g., "_index" files)
 - **Include Titles Filter**: Only show notes containing specific words (e.g., "chapter", "about")
+- **When Filters Match Nothing**: Choose whether to show backlinks of the current note or all files in the folder when the include filter finds no matches
 - **Pretty Title Case**: Toggle automatic title formatting for better readability
 - **Include Subfolder Notes**: Choose whether to include notes from subfolders
 - **Current File Outline**: Show headings from your active file
