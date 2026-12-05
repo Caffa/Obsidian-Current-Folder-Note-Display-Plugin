@@ -1475,6 +1475,18 @@ class CurrentFolderNotesDisplaySettingTab extends PluginSettingTab {
 						this.debouncedSave();
 					}));
 
+		new Setting(displayEl)
+			.setName('Highlight current heading')
+			.setDesc('Indicate which heading the cursor is under in the current note outline.')
+			.addToggle(toggle => toggle
+				.setValue(this.plugin.settings.highlightCurrentHeading)
+				.onChange(async (value) => {
+					this.plugin.settings.highlightCurrentHeading = value;
+					this.debouncedSave();
+					// Re-apply immediately so toggling off clears the visible highlight at once
+					for (const view of this.plugin.outlineViews) view.applyCurrentHeadingIndicator();
+				}));
+
 		// Content options section
 		const contentEl = containerEl.createDiv({ cls: 'settings-section' });
 		contentEl.createEl('h3', { cls: 'settings-section-header', text: '📝 Content Options' });

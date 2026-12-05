@@ -684,3 +684,19 @@
     font-size: 1.4em;
 }
 
+
+/* Current heading indicator */
+.basic-heading.cf-current {
+    color: var(--text-normal);
+    background-color: color-mix(in srgb, var(--text-accent) 14%, transparent);
+    border-left: 2px solid var(--text-accent);
+    padding-left: 5px;
+}
+
+.basic-heading.cf-current::before {
+    content: '▸';
+    color: var(--text-accent);
+    flex: none;
+    margin-left: -6px;
+    margin-right: 3px;
+}
