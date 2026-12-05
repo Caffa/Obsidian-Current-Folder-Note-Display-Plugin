@@ -15,7 +15,10 @@ import {
 	debounce
 } from 'obsidian';
 
+import { EditorView } from '@codemirror/view';
+
 import { claimOrUseHeadingCore, getHeadingCoreApi, HEADING_CORE_UPDATED } from './headingCore';
+import { findCurrentHeadingLine } from './currentHeading';
 
 interface CurrentFolderNotesDisplaySettings {
 	excludeTitlesFilter: string;
@@ -24,6 +27,7 @@ interface CurrentFolderNotesDisplaySettings {
 	includeSubfolderNotes: boolean;
 	includeCurrentFileOutline: boolean;
 	includeListFileOutlines: boolean;
+	highlightCurrentHeading: boolean;
 	styleMode: 'minimal' | 'fancy' | 'neobrutalist';
 	showNavigation: boolean;
 	biggerText: boolean; // Add this line
@@ -40,6 +44,7 @@ const DEFAULT_SETTINGS: Partial<CurrentFolderNotesDisplaySettings> = {
 	includeSubfolderNotes: false,
 	includeCurrentFileOutline: true,
 	includeListFileOutlines: false,
+	highlightCurrentHeading: true,
 	styleMode: 'fancy',
 	showNavigation: false,
 	biggerText: false,
@@ -55,6 +60,10 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 	private headingCore: any = null;
 	private headingCoreIsOwner = false;
 	private headingCoreUpdatedListener: (() => void) | null = null;
+	outlineViews = new Set<CurrentFolderNotesDisplayView>();
+
+	registerOutlineView(view: CurrentFolderNotesDisplayView): void { this.outlineViews.add(view); }
+	unregisterOutlineView(view: CurrentFolderNotesDisplayView): void { this.outlineViews.delete(view); }
 
 	fileChangeHandler(file: TFile) {
 		if (file instanceof TFile) {
@@ -116,6 +125,14 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 		this.registerEvent(this.app.vault.on('delete', debouncedRefresh));
 		this.registerEvent(this.app.vault.on('create', debouncedRefresh));
 		this.registerEvent(this.app.vault.on('rename', debouncedRefresh));
+
+		// Track editor cursor movement so the outline highlights the heading under the cursor
+		this.registerEditorExtension(EditorView.updateListener.of((u) => {
+			if (!u.selectionSet && !u.docChanged) return;
+			if (!u.view.hasFocus) return;
+			if (!this.app.workspace.getActiveFile()) return;
+			for (const view of this.outlineViews) view.applyCurrentHeadingIndicator();
+		}));
 
 		// Start the periodic auto-refresh timer based on the user setting
 		this.setupAutoRefresh();
@@ -313,6 +330,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 	outlineFilePath: string | null = null;
 	lastOutlineSignature: string | null = null;
 	private outlineVisible = true;
+	private lastHighlightedLine: number | null = null;
 	private debouncedOutlineUpdate: Debouncer<[TFile, CachedMetadata | null], void>;
 	private debouncedOutlineReveal: Debouncer<[], void>;
 
@@ -337,6 +355,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 	}
 
 	async onOpen() {
+		this.plugin.registerOutlineView(this);
 
 		await this.displayNotesInCurrentFolder();
 
@@ -375,6 +394,8 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 	async onClose() {
 		this.disposed = true;
+		this.plugin.unregisterOutlineView(this);
+		this.clearCurrentHeadingHighlight();
 		for (const timerId of this.pendingTimers) {
 			window.clearTimeout(timerId);
 		}
@@ -436,6 +457,10 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			const p: HTMLElement = container.createEl('p', { text: headingLabel });
 			p.classList.add('basic-heading');
 			p.classList.add(`heading-level-${headingLevel}`);
+
+			if (line !== undefined) {
+				p.dataset.line = String(line);
+			}
 
 			if (addExtraHeadingCSS) {
 				p.classList.add('extra-heading-style');
@@ -514,6 +539,8 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				p.classList.add('basic-heading');
 				p.classList.add(`heading-level-${headingLevel}`);
 
+				p.dataset.line = String(line);
+
 				if (addExtraHeadingCSS) {
 					p.classList.add('extra-heading-style');
 				}
@@ -588,6 +615,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 	async buildOutlineInto(section: HTMLElement, file: TFile, lazy: boolean): Promise<void> {
 		this.outlineFilePath = file.path;
+		section.dataset.outlineFile = file.path;
 		this.lastOutlineSignature = this.computeHeadingSignature(file, null);
 
 		section.empty();
@@ -637,6 +665,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 						section.createEl('p', { text: 'Failed to load outline', cls: 'error-note' });
 					}
 				}
+				this.applyCurrentHeadingIndicator();
 			}, 10);
 			this.pendingTimers.add(outlineTimerId);
 		} else {
@@ -659,6 +688,8 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 					section.createEl('p', { text: 'Failed to load outline', cls: 'error-note' });
 				}
 			}
+
+			this.applyCurrentHeadingIndicator();
 		}
 	}
 
@@ -679,6 +710,53 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		const file = this.app.vault.getAbstractFileByPath(this.outlineFilePath ?? '');
 		if (!(file instanceof TFile)) return;
 		this.updateCurrentNoteOutline(file, null, true);
+	}
+
+	getCurrentCursorLine(): number | null {
+		const md = this.app.workspace.getActiveViewOfType(MarkdownView);
+		return md ? md.editor.getCursor('head').line : null;
+	}
+
+	private clearCurrentHeadingHighlight(): void {
+		for (const el of Array.from(this.contentEl.querySelectorAll<HTMLElement>('.basic-heading.cf-current'))) {
+			el.classList.remove('cf-current');
+		}
+		this.lastHighlightedLine = null;
+	}
+
+	applyCurrentHeadingIndicator(): void {
+		if (!this.plugin.settings.highlightCurrentHeading) {
+			this.clearCurrentHeadingHighlight();
+			return;
+		}
+
+		const activeFile = this.app.workspace.getActiveFile();
+		const sections = Array.from(this.contentEl.querySelectorAll<HTMLElement>('.outline-section[data-outline-file]'));
+		for (const section of sections) {
+			const cursorLine: number | null = section.dataset.outlineFile === activeFile?.path ? this.getCurrentCursorLine() : null;
+			const headingEls = Array.from(section.querySelectorAll<HTMLElement>('.basic-heading'));
+			const lineMatches = Array.from(section.querySelectorAll<HTMLElement>('.basic-heading[data-line]'))
+				.map(el => ({ line: Number(el.dataset.line), el }));
+
+			for (const el of headingEls) {
+				el.classList.remove('cf-current');
+			}
+
+			// Editor lines (Obsidian EditorPosition, 0-based) share the metadataCache scale of data-line, so no conversion.
+			const currentLine = cursorLine === null ? null : findCurrentHeadingLine(lineMatches, cursorLine);
+			if (currentLine !== null) {
+				const match = lineMatches.find(m => m.line === currentLine);
+				if (match) {
+					match.el.classList.add('cf-current');
+					if (currentLine !== this.lastHighlightedLine && this.outlineVisible && !this.disposed) {
+						match.el.scrollIntoView({ block: 'nearest' });
+					}
+				}
+				this.lastHighlightedLine = currentLine;
+			} else {
+				this.lastHighlightedLine = null;
+			}
+		}
 	}
 
 	async displayNotesInCurrentFolder(): Promise<void> {
@@ -1062,6 +1140,9 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				cls: 'empty-state-subtext'
 			});
 
+			const outlineSection = container.createEl('div', { cls: 'outline-section' });
+			outlineSection.dataset.outlineFile = currentFilePath;
+
 			// Add a loading indicator
 			const loadingEl = emptyStateDiv.createEl('div', {
 				cls: 'loading-indicator',
@@ -1086,14 +1167,15 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 						const contentSize = fileContent.length;
 						if (contentSize > 50000) { // If content is very large (>50KB)
 							const truncatedContent = fileContent.substring(0, 50000);
-							this.createClickableHeadings(container as HTMLElement, truncatedContent, currentFilePath, true);
-							container.createEl('p', {
+							this.createClickableHeadings(outlineSection, truncatedContent, currentFilePath, true);
+							outlineSection.createEl('p', {
 								text: 'Note is very large. Only showing first portion of headings.',
 								cls: 'empty-state-subtext'
 							});
 						} else {
-							this.createClickableHeadings(container as HTMLElement, fileContent, currentFilePath, true);
+							this.createClickableHeadings(outlineSection, fileContent, currentFilePath, true);
 						}
+						this.applyCurrentHeadingIndicator();
 					} else {
 						loadingEl.setText('No content found');
 					}
