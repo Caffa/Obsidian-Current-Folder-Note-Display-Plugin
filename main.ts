@@ -619,6 +619,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		this.lastOutlineSignature = this.computeHeadingSignature(file, null);
 
 		section.empty();
+		this.lastHighlightedLine = null;
 
 		// Add current note title
 		section.createEl('div', {
@@ -1112,6 +1113,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 	// Helper method to show empty state
 	private showEmptyState(container: HTMLElement, activeFile: TFile | null, currentFilePath: string, files: TFile[]): void {
+		this.outlineFilePath = null;
 		const emptyStateDiv = container.createDiv({ cls: 'empty-state-message' });
 		if (files.length === 0) {
 			emptyStateDiv.createEl('p', {
@@ -1142,6 +1144,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 			const outlineSection = container.createEl('div', { cls: 'outline-section' });
 			outlineSection.dataset.outlineFile = currentFilePath;
+			this.lastHighlightedLine = null;
 
 			// Add a loading indicator
 			const loadingEl = emptyStateDiv.createEl('div', {
@@ -1190,6 +1193,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 	// Helper method to show backlinks of the current note
 	private showBacklinksState(container: HTMLElement, activeFile: TFile, currentFilePath: string): void {
+		this.outlineFilePath = null;
 		const backlinkSources: TFile[] = [];
 		for (const [sourcePath, targets] of Object.entries(this.app.metadataCache.resolvedLinks)) {
 			if (currentFilePath in targets) {
