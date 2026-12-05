@@ -13,6 +13,7 @@
     "strictNullChecks": true,
     "strict": true,
     "esModuleInterop": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "lib": [
