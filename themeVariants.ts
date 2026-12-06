@@ -1,0 +1,208 @@
+// Grouped theme system — pure logic only (no Obsidian imports) so it stays unit-testable.
+// Design source of truth: cfn-designs/index10.html + MOCKUPS.md "Round 10".
+
+export type CfnThemeGroup = 'typographic' | 'numeral' | 'status' | 'position' | 'identity';
+
+export type CfnVariantName =
+	| 'word-bars' | 'leader-dots'                              // group 1 (auto light/dark)
+	| 'book-plates' | 'flat-deck'                              // group 2 · Numeral Hero
+	| 'departure-board' | 're-hud'                             // group 3 · Status
+	| 'reading-player' | 'scrub-reader'                        // group 4 · Position First
+	| 'tracklist' | 'ink-vermilion' | 'edge-tabs' | 'swiss-index'; // group 5 · Identity (mode-split)
+
+export type CfnHeadingMarker = 'underline' | 'scribble';
+
+export interface CfnGroupDef {
+	/** Whether the ⟳ cycle pill is shown for this group. */
+	cycleEnabled: boolean;
+	/** Variant lists per vault mode. Mode-independent groups intentionally duplicate the list. */
+	dark: CfnVariantName[];
+	light: CfnVariantName[];
+}
+
+export const THEME_GROUPS: Record<CfnThemeGroup, CfnGroupDef> = {
+	typographic: { cycleEnabled: false, dark: ['word-bars'], light: ['leader-dots'] },
+	numeral: { cycleEnabled: true, dark: ['book-plates', 'flat-deck'], light: ['book-plates', 'flat-deck'] },
+	status: { cycleEnabled: true, dark: ['departure-board', 're-hud'], light: ['departure-board', 're-hud'] },
+	position: { cycleEnabled: true, dark: ['reading-player', 'scrub-reader'], light: ['reading-player', 'scrub-reader'] },
+	identity: { cycleEnabled: true, dark: ['tracklist', 'ink-vermilion', 'edge-tabs'], light: ['swiss-index'] },
+};
+
+/** Dropdown order: [value, label] */
+export const THEME_GROUP_LABELS: Array<[CfnThemeGroup, string]> = [
+	['typographic', 'Typographic (auto light/dark)'],
+	['numeral', 'Numeral Hero'],
+	['status', 'Status'],
+	['position', 'Position First'],
+	['identity', 'Identity'],
+];
+
+export function isThemeGroup(value: unknown): value is CfnThemeGroup {
+	return typeof value === 'string' && Object.prototype.hasOwnProperty.call(THEME_GROUPS, value);
+}
+
+export function isHeadingMarker(value: unknown): value is CfnHeadingMarker {
+	return value === 'underline' || value === 'scribble';
+}
+
+export interface ResolvedThemeVariant {
+	/** Variant whose data-attribute + CSS scope applies right now. */
+	variant: CfnVariantName;
+	/** 0-based index of the variant within the CURRENT mode's list. */
+	index: number;
+	/** Number of variants available in the CURRENT mode's list. */
+	count: number;
+}
+
+/**
+ * Resolves which variant the panel should render. The persisted variantIndex is clamped
+ * (not wrapped) — cycling wraps at cycle time, so a stale/persisted index only ever needs clamping.
+ */
+export function resolveThemeVariant(group: CfnThemeGroup, variantIndex: number, isDark: boolean): ResolvedThemeVariant {
+	const def = THEME_GROUPS[group];
+	const list = isDark ? def.dark : def.light;
+	const raw = Number.isFinite(variantIndex) ? Math.floor(variantIndex) : 0;
+	const index = Math.min(Math.max(raw, 0), list.length - 1);
+	return { variant: list[index], index, count: list.length };
+}
+
+/** Themes whose rows show word-count chips/bars. */
+export const WORD_COUNT_VARIANTS: ReadonlySet<CfnVariantName> = new Set([
+	'word-bars', 'flat-deck', 're-hud', 'scrub-reader', 'reading-player',
+]);
+
+/**
+ * Chapter number for `.file-number`: the first digit run in the basename,
+ * else the 1-based zero-padded position in the sorted list.
+ */
+export function fileNumber(basename: string, position: number): string {
+	const match = basename.match(/\d+/);
+	if (match) return match[0];
+	return String(position + 1).padStart(2, '0');
+}
+
+/** count → label. 'K' → "3.4K" (word bars / HUD / scrub reader / player), 'k-words' → "3.4k words" (flat deck). */
+export function formatWordCount(count: number, style: 'K' | 'k-words'): string {
+	if (style === 'k-words') {
+		return count >= 1000 ? `${trimK(count / 1000)}k words` : `${count} words`;
+	}
+	return count >= 1000 ? `${(count / 1000).toFixed(1)}K` : String(count);
+}
+
+function trimK(value: number): string {
+	return value.toFixed(1).replace(/\.0$/, '');
+}
+
+/** Word-bars row: length bar width in px (6..44), proportional to the largest count on display. */
+export function wordBarWidth(count: number, maxCount: number): number {
+	if (!Number.isFinite(count) || maxCount <= 0) return 6;
+	return Math.round(6 + (Math.max(count, 0) / maxCount) * 38);
+}
+
+/** Board headline (departure board): text after an em/en/hyphen dash, else the full basename. */
+export function boardTitle(basename: string): string {
+	const match = basename.match(/[—–-]\s*([^—–-]+)\s*$/);
+	return match ? match[1].trim() : basename;
+}
+
+export function pad2(n: number): string {
+	return String(Math.max(1, Math.floor(n))).padStart(2, '0');
+}
+
+export function toRoman(n: number): string {
+	const num = Math.max(1, Math.floor(n));
+	const table: Array<[number, string]> = [
+		[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'],
+		[50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I'],
+	];
+	let rest = num;
+	let out = '';
+	for (const [value, glyph] of table) {
+		while (rest >= value) {
+			out += glyph;
+			rest -= value;
+		}
+	}
+	return out;
+}
+
+/**
+ * Char length of each heading's section: distance from a heading to the next heading,
+ * measured on raw file content. 0-based line numbers as in HeadingCache positions.
+ */
+export function computeSectionLengths(content: string, headingLines: number[]): number[] {
+	const unique = [...new Set(headingLines.filter((line) => Number.isFinite(line) && line >= 0))].sort((a, b) => a - b);
+	if (unique.length === 0) return [];
+
+	const lastLine = unique[unique.length - 1];
+	const offsets: number[] = new Array(lastLine + 1);
+	let pos = 0;
+	for (let line = 0; line <= lastLine; line++) {
+		offsets[line] = pos;
+		const nl = content.indexOf('\n', pos);
+		pos = nl === -1 ? content.length : nl + 1;
+	}
+
+	return unique.map((line, i) => {
+		const start = offsets[line];
+		const end = i + 1 < unique.length ? offsets[unique[i + 1]] : content.length;
+		return Math.max(1, end - start);
+	});
+}
+
+export const WAVE_BAR_COUNT = 47;
+export const WAVE_BAR_FALLBACK_HEIGHT = 12;
+
+export interface WaveBarsLayout {
+	heights: number[];
+	/** Which heading section each bar belongs to (index into the heading list). */
+	barSection: number[];
+}
+
+/**
+ * Waveform for the scrub reader: `barCount` bars spread across the heading sections
+ * proportionally to their char length. Fallback: even heights when the outline is empty.
+ */
+export function computeWaveBars(sectionLengths: number[], barCount = WAVE_BAR_COUNT): WaveBarsLayout {
+	const heights: number[] = [];
+	const barSection: number[] = [];
+	if (sectionLengths.length === 0) {
+		for (let i = 0; i < barCount; i++) {
+			heights.push(WAVE_BAR_FALLBACK_HEIGHT);
+			barSection.push(0);
+		}
+		return { heights, barSection };
+	}
+
+	const total = sectionLengths.reduce((sum, len) => sum + Math.max(len, 1), 0);
+	const max = Math.max(...sectionLengths);
+	if (total <= 0) {
+		return computeWaveBars([], barCount);
+	}
+
+	// Cumulative section end fractions.
+	let acc = 0;
+	const ends = sectionLengths.map((len) => (acc += Math.max(len, 1)) / total);
+
+	for (let j = 0; j < barCount; j++) {
+		const t = (j + 0.5) / barCount;
+		let s = 0;
+		while (s < ends.length - 1 && ends[s] < t) s++;
+		const base = 6 + 38 * (sectionLengths[s] / max);
+		const wobble = 0.62 + 0.38 * Math.abs(Math.sin(j * 0.9 + s * 2.3));
+		heights.push(Math.min(44, Math.max(6, Math.round(base * wobble))));
+		barSection.push(s);
+	}
+	return { heights, barSection };
+}
+
+/** Needle position (%) for a wave strip: chars elapsed before the active section's start. */
+export function waveNeedlePct(sectionLengths: number[], activeIndex: number): number {
+	if (sectionLengths.length === 0) return 50;
+	const total = sectionLengths.reduce((sum, len) => sum + Math.max(len, 1), 0);
+	if (total <= 0) return 50;
+	const clamped = Math.min(Math.max(activeIndex, 0), sectionLengths.length);
+	let before = 0;
+	for (let i = 0; i < clamped; i++) before += Math.max(sectionLengths[i], 1);
+	return Math.round((before / total) * 100);
+}

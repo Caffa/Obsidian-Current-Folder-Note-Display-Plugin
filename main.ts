@@ -19,6 +19,26 @@ import { EditorView } from '@codemirror/view';
 
 import { claimOrUseHeadingCore, getHeadingCoreApi, HEADING_CORE_UPDATED } from './headingCore';
 import { findCurrentHeadingLine } from './currentHeading';
+import {
+	boardTitle,
+	fileNumber,
+	formatWordCount,
+	computeSectionLengths,
+	computeWaveBars,
+	isHeadingMarker,
+	isThemeGroup,
+	pad2,
+	toRoman,
+	waveNeedlePct,
+	resolveThemeVariant,
+	wordBarWidth,
+	THEME_GROUPS,
+	THEME_GROUP_LABELS,
+	WORD_COUNT_VARIANTS,
+	type CfnHeadingMarker,
+	type CfnThemeGroup,
+	type CfnVariantName,
+} from './themeVariants';
 
 interface CurrentFolderNotesDisplaySettings {
 	excludeTitlesFilter: string;
@@ -28,7 +48,11 @@ interface CurrentFolderNotesDisplaySettings {
 	includeCurrentFileOutline: boolean;
 	includeListFileOutlines: boolean;
 	highlightCurrentHeading: boolean;
-	styleMode: 'minimal' | 'fancy' | 'neobrutalist';
+	styleMode: 'minimal' | 'fancy' | 'neobrutalist'; // legacy: kept for old data.json files, unused by the new UI
+	themeGroup: CfnThemeGroup; // which family of looks is selected
+	themeVariantIndex: number; // persisted cycle position within the group (clamped per mode at use sites)
+	headingMarker: CfnHeadingMarker; // underline or scribble ellipse on the active heading
+	showWordCounts: boolean; // word counts only render in themes that use them
 	showNavigation: boolean;
 	biggerText: boolean; // Add this line
 	biggerTextMobileOnly: boolean; // Add this new setting
@@ -46,6 +70,10 @@ const DEFAULT_SETTINGS: Partial<CurrentFolderNotesDisplaySettings> = {
 	includeListFileOutlines: false,
 	highlightCurrentHeading: true,
 	styleMode: 'fancy',
+	themeGroup: 'typographic',
+	themeVariantIndex: 0,
+	headingMarker: 'underline',
+	showWordCounts: true,
 	showNavigation: false,
 	biggerText: false,
 	biggerTextMobileOnly: false,
@@ -53,6 +81,8 @@ const DEFAULT_SETTINGS: Partial<CurrentFolderNotesDisplaySettings> = {
 	filterMismatchBehavior: 'backlinks', // Default to showing backlinks of current note when filter has no matches
 	autoRefreshInterval: 10 // Default to refreshing every 10 minutes
 }
+
+const WORD_COUNT_CACHE_MAX = 300;
 
 export default class CurrentFolderNotesDisplay extends Plugin {
 	settings!: CurrentFolderNotesDisplaySettings;
@@ -69,6 +99,32 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 		if (file instanceof TFile) {
 			this.load();
 		}
+	}
+
+	// Word counts: path → {mtime → count}, LRU-ish so big folders don't grow it without bound.
+	wordCountCache = new Map<string, { mtime: number; count: number }>();
+
+	/** Cached word count; reads happen through the caller's read queue (vault.cachedRead is cheap). */
+	async readWordCount(file: TFile): Promise<number> {
+		const cached = this.wordCountCache.get(file.path);
+		if (cached && cached.mtime === file.stat.mtime) {
+			// Refresh LRU order.
+			this.wordCountCache.delete(file.path);
+			this.wordCountCache.set(file.path, cached);
+			return cached.count;
+		}
+		const content = await this.app.vault.cachedRead(file);
+		const count = content.split(/\s+/).reduce((acc, word) => acc + (word.length > 0 ? 1 : 0), 0);
+		if (this.wordCountCache.has(file.path)) {
+			this.wordCountCache.delete(file.path);
+		}
+		this.wordCountCache.set(file.path, { mtime: file.stat.mtime, count });
+		while (this.wordCountCache.size > WORD_COUNT_CACHE_MAX) {
+			const oldest = this.wordCountCache.keys().next().value;
+			if (oldest === undefined) break;
+			this.wordCountCache.delete(oldest);
+		}
+		return count;
 	}
 
 	setupAutoRefresh() {
@@ -162,6 +218,15 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 			this.refreshView();
 		};
 		window.addEventListener(HEADING_CORE_UPDATED, this.headingCoreUpdatedListener);
+
+		// Groups 1 and 5 switch variants with the vault's dark/light mode. The CSS resolves the
+		// visuals from body.theme-dark/light itself; this observer only re-resolves the cheap
+		// DOM bits (data-* attributes + cycle pill label) so no full re-render is needed.
+		const themeObserver = new MutationObserver(debounce(() => {
+			for (const view of this.outlineViews) view.reResolveThemeAttributes();
+		}, 100, true));
+		themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+		this.register(() => themeObserver.disconnect());
 	}
 
 	async onunload() {
@@ -284,6 +349,22 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 		}
 		delete data.showAllFilesOnFilterMismatch;
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
+		// Ignore unknown values from old/edited data files: keep the schema valid without
+		// touching legacy fields (styleMode is kept for reading but no longer used by the UI).
+		if (!isThemeGroup(this.settings.themeGroup)) {
+			this.settings.themeGroup = 'typographic';
+		}
+		if (!isHeadingMarker(this.settings.headingMarker)) {
+			this.settings.headingMarker = 'underline';
+		}
+		if (!Number.isFinite(this.settings.themeVariantIndex) || this.settings.themeVariantIndex < 0) {
+			this.settings.themeVariantIndex = 0;
+		} else {
+			this.settings.themeVariantIndex = Math.floor(this.settings.themeVariantIndex);
+		}
+		if (typeof this.settings.showWordCounts !== 'boolean') {
+			this.settings.showWordCounts = true;
+		}
 		if (isLegacyFilterMismatch) {
 			await this.saveData(this.settings);
 		}
@@ -334,6 +415,28 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 	private debouncedOutlineUpdate: Debouncer<[TFile, CachedMetadata | null], void>;
 	private debouncedOutlineReveal: Debouncer<[], void>;
 
+	// ---- grouped theme state (see themeVariants.ts) ----
+	private activeGroup: CfnThemeGroup = 'typographic';
+	private activeVariant: CfnVariantName = 'word-bars';
+	private variantIndexInGroup = 0; // 0-based, within the current mode's list
+	private variantCount = 1;
+	private cycleEnabled = false;
+	/** Headings of the outlined file: { text, line, level } in render order. */
+	private outlineHeadingData: Array<{ text: string; line: number; level: number }> = [];
+	/** Waveform layout for the scrub reader (null until content-derived bars are computed). */
+	private waveLayout: { sections: number[]; barSection: number[] } | null = null;
+	/** Position of the current file within the sorted folder list, and the folder size (mono labels). */
+	private currentFilePosition = -1;
+	private currentFolderFileCount = 0;
+	// Word-count spans resolved through the read queue, plus the word-bar row bookkeeping.
+	private wordCountEntries: Array<{ path: string; count: number; textEl: HTMLElement | null; barEl: HTMLElement | null }> = [];
+
+	// Concurrency-limited read queue (moved from displayNotesInCurrentFolder so outline
+	// rebuilds can enqueue reads too, e.g. the scrub reader's waveform bars).
+	private readQueue: Array<() => Promise<void>> = [];
+	private activeReads = 0;
+	private isProcessingQueue = false;
+
 	constructor(leaf: WorkspaceLeaf, plugin: CurrentFolderNotesDisplay) {
 		super(leaf);
 		this.plugin = plugin;
@@ -352,6 +455,100 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 	getIcon(): string {
 		return 'folder';
 
+	}
+
+	// ================= grouped theme system =================
+
+	private isVaultDark(): boolean {
+		// Obsidian toggles theme-dark/theme-light on <body> live; default to dark.
+		return document.body.classList.contains('theme-dark') || !document.body.classList.contains('theme-light');
+	}
+
+	/**
+	 * Resolves group + variant for the current settings and vault mode and stamps the
+	 * data-* attributes the styles.css variant blocks scope against. Cheap: called per
+	 * render and on theme flips (no re-render needed — body-scoped CSS covers visuals,
+	 * this keeps the DOM honest for groups 1 and 5).
+	 */
+	resolveViewTheme(): void {
+		const settings = this.plugin.settings;
+		this.activeGroup = settings.themeGroup;
+		const resolved = resolveThemeVariant(settings.themeGroup, settings.themeVariantIndex, this.isVaultDark());
+		this.activeVariant = resolved.variant;
+		this.variantIndexInGroup = resolved.index;
+		this.variantCount = resolved.count;
+		this.cycleEnabled = THEME_GROUPS[settings.themeGroup].cycleEnabled && resolved.count > 1;
+
+		const content = this.contentEl;
+		content.dataset.cfnGroup = settings.themeGroup;
+		content.dataset.cfnVariant = resolved.variant;
+		content.dataset.cfnMarker = settings.headingMarker;
+		content.dataset.cfnWords = settings.showWordCounts && WORD_COUNT_VARIANTS.has(resolved.variant) ? 'on' : 'off';
+		this.ensureCyclePill();
+	}
+
+	/** Theme flipped at runtime: re-resolve the cheap DOM bits without a rebuild. */
+	reResolveThemeAttributes(): void {
+		if (this.disposed || !this.contentEl.isConnected) return;
+		this.resolveViewTheme();
+	}
+
+	/** Cycle pill in the folder-view-header row. Hidden for group 1 and single-variant modes. */
+	ensureCyclePill(): void {
+		const existing = this.contentEl.querySelector<HTMLElement>('.cfn-cycle-pill');
+		if (!this.cycleEnabled) {
+			if (existing) existing.remove();
+			return;
+		}
+		const header = this.contentEl.querySelector<HTMLElement>('.folder-view-header');
+		if (!header) return;
+		let pill = existing;
+		if (!pill) {
+			pill = header.createEl('button', { cls: 'cfn-cycle-pill' });
+			pill.setAttribute('aria-label', 'Cycle theme variant');
+			pill.setAttribute('type', 'button');
+			pill.addEventListener('click', (event) => {
+				event.preventDefault();
+				void this.cycleVariant();
+			});
+		}
+		pill.setText(`⟳ ${this.variantIndexInGroup + 1}/${this.variantCount}`);
+		pill.title = 'Cycle variant within this group';
+	}
+
+	private async cycleVariant(): Promise<void> {
+		if (!this.cycleEnabled) return;
+		const settings = this.plugin.settings;
+		settings.themeVariantIndex = (this.variantIndexInGroup + 1) % this.variantCount;
+		await this.plugin.saveSettings();
+		await this.plugin.refreshView();
+	}
+
+	// ================= read queue (shared by outlines, word counts, waveforms) =================
+
+	private enqueueRead(task: () => Promise<void>): void {
+		this.readQueue.push(task);
+		void this.processReadQueue();
+	}
+
+	private async processReadQueue(): Promise<void> {
+		const MAX_CONCURRENT_READS = 5;
+		if (this.isProcessingQueue) return;
+		this.isProcessingQueue = true;
+		try {
+			while (this.readQueue.length > 0 && this.activeReads < MAX_CONCURRENT_READS) {
+				const task = this.readQueue.shift();
+				if (task) {
+					this.activeReads++;
+					task().finally(() => {
+						this.activeReads--;
+						void this.processReadQueue();
+					});
+				}
+			}
+		} finally {
+			this.isProcessingQueue = false;
+		}
 	}
 
 	async onOpen() {
@@ -402,6 +599,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		this.pendingTimers.clear();
 		this.debouncedOutlineUpdate.cancel();
 		this.debouncedOutlineReveal.cancel();
+		this.readQueue.length = 0; // drop any queued reads (outlines, word counts, waveform)
 	}
 
 	async safeOpenFile(file: TFile, options?: { line?: number }): Promise<void> {
@@ -433,6 +631,40 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		return resolvedCache.headings.slice(0, MAX_HEADINGS).map(h => `${h.level}:${h.heading}:${h.position?.start?.line ?? -1}`).join('|');
 	}
 
+	/** One outline heading row: `<p class="basic-heading heading-level-N"><span class="heading-text">…</span></p>`. */
+	private createHeadingRow(container: HTMLElement, headingText: string, headingLevel: number, line: number | undefined, addExtraHeadingCSS: boolean, file: TFile): HTMLElement {
+		const p = container.createEl('p');
+		p.classList.add('basic-heading');
+		p.classList.add(`heading-level-${headingLevel}`);
+		p.createEl('span', { cls: 'heading-text', text: headingText });
+
+		if (line !== undefined) {
+			p.dataset.line = String(line);
+		}
+
+		if (addExtraHeadingCSS) {
+			p.classList.add('extra-heading-style');
+		}
+
+		// Shared heading-jump path: outline rows, scrubber ticks and waveform bars all use this.
+		p.addEventListener('click', (event) => {
+			event.preventDefault();
+			this.safeOpenFile(file, line !== undefined ? { line } : undefined);
+			const selection = window.getSelection();
+			if (selection) {
+				selection.removeAllRanges();
+			}
+		});
+
+		p.onmouseover = () => {
+			p.classList.add('hover-style-heading');
+		};
+		p.onmouseout = () => {
+			p.classList.remove('hover-style-heading');
+		};
+		return p;
+	}
+
 	// Optimized: Use Obsidian's metadata cache for headings when available
 	createClickableHeadingsFromCache(container: HTMLElement, file: TFile, addExtraHeadingCSS: boolean): boolean {
 		const core = getHeadingCoreApi();
@@ -450,37 +682,10 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		for (const heading of headings) {
 			let headingText = heading.heading;
 			headingText = this.extractAlias(headingText);
-			const headingLabel = '→ ' + headingText;
 			const headingLevel = heading.level;
 			const line = heading.position?.start?.line;
 
-			const p: HTMLElement = container.createEl('p', { text: headingLabel });
-			p.classList.add('basic-heading');
-			p.classList.add(`heading-level-${headingLevel}`);
-
-			if (line !== undefined) {
-				p.dataset.line = String(line);
-			}
-
-			if (addExtraHeadingCSS) {
-				p.classList.add('extra-heading-style');
-			}
-
-			p.addEventListener('click', (event) => {
-				event.preventDefault();
-				this.safeOpenFile(file, line !== undefined ? { line } : undefined);
-				const selection = window.getSelection();
-				if (selection) {
-					selection.removeAllRanges();
-				}
-			});
-
-			p.onmouseover = () => {
-				p.classList.add('hover-style-heading');
-			};
-			p.onmouseout = () => {
-				p.classList.remove('hover-style-heading');
-			};
+			this.createHeadingRow(container, headingText, headingLevel, line, addExtraHeadingCSS, file);
 		}
 
 		if (rawHeadings.length > MAX_HEADINGS) {
@@ -531,42 +736,9 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 				// Use extractAlias to get the alias from the heading text
 				headingText = this.extractAlias(headingText);
-				// Add a right arrow symbol to the heading text
-				const headingLabel = '→ ' + headingText;
 				const line = currentFileContent.substring(0, match.index).split('\n').length - 1;
 
-				const p: HTMLElement = container.createEl('p', { text: headingLabel });
-				p.classList.add('basic-heading');
-				p.classList.add(`heading-level-${headingLevel}`);
-
-				p.dataset.line = String(line);
-
-				if (addExtraHeadingCSS) {
-					p.classList.add('extra-heading-style');
-				}
-
-				p.addEventListener('click', (event) => {
-					// Prevent default behavior
-					event.preventDefault();
-
-					this.safeOpenFile(file, { line });
-
-					// Clear any text selection
-					const selection = window.getSelection();
-					if (selection) {
-						selection.removeAllRanges();
-					}
-				});
-
-				// Add hover effect
-				p.onmouseover = () => {
-					p.classList.add('hover-style-heading');
-				}
-				// Remove hover effect when not hovering
-				p.onmouseout = () => {
-					p.classList.remove('hover-style-heading');
-				}
-
+				this.createHeadingRow(container, headingText, headingLevel, line, addExtraHeadingCSS, file);
 				headingCount++;
 			}
 
@@ -592,27 +764,6 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		return matches ? matches[1] : headingText;
 	}
 
-	private getShortNoteName(basename: string): string {
-		// Try to find T numbers first (e.g., T1, T23)
-		const tMatch = basename.match(/T(\d+)/);
-		if (tMatch) return `T${tMatch[1]}`;
-
-		// Try to find Y numbers next (e.g., Y1, Y2023)
-		const yMatch = basename.match(/Y(\d+)/);
-		if (yMatch) return `Y${yMatch[1]}`;
-
-		// Try to find any numbers
-		const numberMatch = basename.match(/\d+/);
-		if (numberMatch) return numberMatch[0];
-
-		// Try to find text after dash
-		const dashMatch = basename.match(/-\s*(.+)$/);
-		if (dashMatch) return dashMatch[1];
-
-		// If nothing else matches, return the basename
-		return basename;
-	}
-
 	async buildOutlineInto(section: HTMLElement, file: TFile, lazy: boolean): Promise<void> {
 		this.outlineFilePath = file.path;
 		section.dataset.outlineFile = file.path;
@@ -620,17 +771,39 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 		section.empty();
 		this.lastHighlightedLine = null;
+		this.outlineHeadingData = [];
+		this.waveLayout = null;
 
-		// Add current note title
-		section.createEl('div', {
-			cls: 'current-note-title',
-			text: file.basename
-		});
+		const variant = this.activeVariant;
+
+		// Current note title. The HUD variant routes it into the banner slot the renderer created.
+		let titleHost: HTMLElement = section;
+		if (variant === 're-hud') {
+			const slot = this.contentEl.querySelector<HTMLElement>('.hud-title-slot');
+			if (slot) titleHost = slot;
+		}
+		let titleEl = titleHost.querySelector<HTMLElement>('.current-note-title');
+		if (!titleEl) {
+			titleEl = titleHost.createEl('div', { cls: 'current-note-title' });
+		}
+		// Departure board shows the tail after a dash as the flap headline, others the full basename.
+		titleEl.setText(variant === 'departure-board' ? boardTitle(file.basename) : file.basename);
+
+		// Identity mono labels (tracklist / ink colophon) ride along under the title.
+		this.buildVariantTitleExtras(section, variant);
 
 		section.createEl('div', {
 			cls: 'folder-section-header',
 			text: 'CURRENT NOTE OUTLINE'
 		});
+
+		// Group 4 replaces the outline visualization: scrubber ticks (Z) or waveform + position row (NN).
+		let headingsHost: HTMLElement = section;
+		if (variant === 'reading-player') {
+			headingsHost = section.createEl('div', { cls: 'scrub-track' });
+		} else if (variant === 'scrub-reader') {
+			this.buildScrubReaderFrame(section);
+		}
 
 		if (lazy) {
 			// Add a loading indicator
@@ -645,52 +818,222 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 					return;
 				}
 				loadingEl.remove();
-
-				// Try cache first
-				const usedCache = this.createClickableHeadingsFromCache(section, file, true);
-
-				if (!usedCache) {
-					// Fallback to file read if cache unavailable
-					try {
-						const fileContent = await this.app.vault.cachedRead(file);
-						if (this.disposed || !this.contentEl.isConnected) {
-							return;
-						}
-						if (fileContent) {
-							this.createClickableHeadings(section, fileContent, file.path, true);
-						} else {
-							section.createEl('p', { text: 'No content found', cls: 'empty-state-subtext' });
-						}
-					} catch (err) {
-						console.error("Error loading outline:", err);
-						section.createEl('p', { text: 'Failed to load outline', cls: 'error-note' });
-					}
-				}
+				await this.fillOutline(headingsHost, section, file, variant);
 				this.applyCurrentHeadingIndicator();
 			}, 10);
 			this.pendingTimers.add(outlineTimerId);
 		} else {
 			// Live update path: no loading indicator, no setTimeout
-			const usedCache = this.createClickableHeadingsFromCache(section, file, true);
-
-			if (!usedCache) {
-				try {
-					const fileContent = await this.app.vault.cachedRead(file);
-					if (this.disposed || !this.contentEl.isConnected) {
-						return;
-					}
-					if (fileContent) {
-						this.createClickableHeadings(section, fileContent, file.path, true);
-					} else {
-						section.createEl('p', { text: 'No content found', cls: 'empty-state-subtext' });
-					}
-				} catch (err) {
-					console.error("Error loading outline:", err);
-					section.createEl('p', { text: 'Failed to load outline', cls: 'error-note' });
-				}
-			}
-
+			await this.fillOutline(headingsHost, section, file, variant);
 			this.applyCurrentHeadingIndicator();
+		}
+	}
+
+	/** Renders headings into the outline host (cache first, fallback to a queued-style direct read). */
+	private async fillOutline(headingsHost: HTMLElement, section: HTMLElement, file: TFile, variant: CfnVariantName): Promise<void> {
+		// Try cache first
+		const usedCache = this.createClickableHeadingsFromCache(headingsHost, file, true);
+
+		if (!usedCache) {
+			// Fallback to file read if cache unavailable
+			try {
+				const fileContent = await this.app.vault.cachedRead(file);
+				if (this.disposed || !this.contentEl.isConnected) {
+					return;
+				}
+				if (fileContent) {
+					this.createClickableHeadings(headingsHost, fileContent, file.path, true);
+				} else {
+					headingsHost.createEl('p', { text: 'No content found', cls: 'empty-state-subtext' });
+				}
+			} catch (err) {
+				console.error("Error loading outline:", err);
+				headingsHost.createEl('p', { text: 'Failed to load outline', cls: 'error-note' });
+			}
+		}
+
+		// Capture the rendered headings so the variant UI (ticks, wave, labels) can react to the cursor.
+		this.outlineHeadingData = Array.from(headingsHost.querySelectorAll<HTMLElement>('.basic-heading'))
+			.filter((el) => el.dataset.line !== undefined)
+			.map((el) => ({
+				text: el.querySelector('.heading-text')?.textContent ?? el.textContent?.trim() ?? '',
+				line: Number(el.dataset.line),
+				level: this.headingLevelOfClass(el.classList)
+			}));
+
+		if (variant === 'scrub-reader') {
+			this.startWaveformRead(section, file);
+		}
+	}
+
+	private headingLevelOfClass(classList: DOMTokenList): number {
+		for (const cls of classList) {
+			const match = /^heading-level-(\d)$/.exec(cls);
+			if (match) return Number(match[1]);
+		}
+		return 1;
+	}
+
+	/** Mono labels under the note title that only exist in identity dark variants. */
+	private buildVariantTitleExtras(section: HTMLElement, variant: CfnVariantName): void {
+		if (variant === 'tracklist') {
+			const label = section.createEl('div', { cls: 'track-label' });
+			const track = this.currentFilePosition >= 0 ? ` · TRACK ${pad2(this.currentFilePosition + 1)}` : '';
+			label.setText(`${pad2(this.currentFolderFileCount)} CHAPTERS${track}`);
+		} else if (variant === 'ink-vermilion') {
+			const colophon = section.createEl('div', { cls: 'ink-colophon' });
+			colophon.setText(`PART ${toRoman(this.currentFilePosition + 1)} · SCENE 01`);
+		}
+	}
+
+	private buildScrubReaderFrame(section: HTMLElement): void {
+		const waveStrip = section.createEl('div', { cls: 'wave-strip' });
+		const posRow = section.createEl('div', { cls: 'pos-row' });
+		// Placeholder: even-height bars until the queued content read derives real section lengths.
+		this.renderWaveBars(waveStrip, computeWaveBars([]), null);
+		this.renderNnPosRow(posRow, null);
+	}
+
+	private renderWaveBars(waveStrip: HTMLElement, layout: { heights: number[]; barSection: number[] }, file: TFile | null): void {
+		waveStrip.empty();
+		const headings = this.outlineHeadingData;
+		layout.heights.forEach((height, index) => {
+			const bar = waveStrip.createEl('i');
+			bar.style.height = `${height}px`;
+			const heading = headings[index < layout.barSection.length ? layout.barSection[index] : -1];
+			if (file && heading) {
+				bar.title = heading.text;
+				bar.addEventListener('click', () => this.safeOpenFile(file, { line: heading.line }));
+			}
+		});
+		this.applyWaveState(waveStrip, null);
+	}
+
+	/** Needle position + read/unread bar coloring for the waveform. */
+	private applyWaveState(waveStrip: HTMLElement, activeIndex: number | null): void {
+		const layout = this.waveLayout;
+		if (!layout) return;
+		const needle = activeIndex !== null && this.outlineHeadingData.length > 0
+			? waveNeedlePct(layout.sections, activeIndex)
+			: 50;
+		waveStrip.style.setProperty('--cfn-needle', `${needle}%`);
+		const bars = Array.from(waveStrip.querySelectorAll<HTMLElement>('i'));
+		const active = activeIndex ?? -1;
+		for (let i = 0; i < bars.length; i++) {
+			bars[i].classList.toggle('p', layout.barSection[i] <= active);
+		}
+	}
+
+	/** Waveform bars are derived from heading section lengths via a queued content read. */
+	private startWaveformRead(section: HTMLElement, file: TFile): void {
+		this.enqueueRead(async () => {
+			try {
+				const content = await this.plugin.app.vault.cachedRead(file);
+				if (this.disposed || !this.contentEl.isConnected || this.outlineFilePath !== file.path) {
+					return;
+				}
+				const waveStrip = section.querySelector<HTMLElement>('.wave-strip');
+				if (!waveStrip || this.outlineHeadingData.length === 0) return;
+				const sections = computeSectionLengths(content, this.outlineHeadingData.map((heading) => heading.line));
+				const layout = computeWaveBars(sections);
+				this.waveLayout = { sections, barSection: layout.barSection };
+				this.renderWaveBars(waveStrip, layout, file);
+				// Re-apply the cursor state so the needle + read bars match the latest position.
+				this.applyCurrentHeadingIndicator();
+			} catch (err) {
+				console.warn('[CFN] waveform read failed:', err);
+			}
+		});
+	}
+
+	/** Scrub-reader position row: "‹ prev-heading · CURRENT ›", arrows step heading-by-heading. */
+	private renderNnPosRow(posRow: HTMLElement, activeIndex: number | null): void {
+		posRow.empty();
+		const headings = this.outlineHeadingData;
+		if (headings.length === 0) return;
+		const file = this.outlineFilePath ? this.app.vault.getAbstractFileByPath(this.outlineFilePath) : null;
+		if (!(file instanceof TFile)) return;
+		const index = activeIndex === null ? 0 : Math.min(Math.max(activeIndex, 0), headings.length - 1);
+
+		const makeBtn = (text: string, target: number): void => {
+			const btn = posRow.createEl('span', { cls: 'pos-btn', text });
+			if (target >= 0 && target < headings.length) {
+				btn.addEventListener('click', () => this.safeOpenFile(file, { line: headings[target].line }));
+			} else {
+				btn.classList.add('is-edge');
+			}
+		};
+
+		makeBtn('‹', index - 1);
+		if (index - 1 >= 0) {
+			posRow.createEl('span', { cls: 'pos-seg', text: headings[index - 1].text });
+			posRow.createEl('span', { cls: 'pos-dot', text: '·' });
+		}
+		posRow.createEl('span', { cls: 'pos-seg is-current', text: headings[index].text });
+		if (index + 1 < headings.length) {
+			posRow.createEl('span', { cls: 'pos-dot', text: '·' });
+			posRow.createEl('span', { cls: 'pos-seg', text: headings[index + 1].text });
+		}
+		makeBtn('›', index + 1);
+	}
+
+	/** Variant-specific bits driven by the cursor's active heading — no re-render involved. */
+	private updateVariantDynamicUI(section: HTMLElement, activeIndex: number | null, total: number, activeText: string | null): void {
+		switch (this.activeVariant) {
+			case 'word-bars': {
+				const header = section.querySelector<HTMLElement>('.folder-section-header');
+				if (header) {
+					if (activeIndex !== null && total > 0) {
+						header.dataset.progress = `${activeIndex + 1}/${total}`;
+					} else {
+						header.removeAttribute('data-progress');
+					}
+				}
+				break;
+			}
+			case 'departure-board': {
+				const navSection = section.parentElement; // the YOU ARE AT strip is a sibling of the outline section
+				const yaCurrent = navSection?.querySelector<HTMLElement>('.ya-current');
+				if (yaCurrent) yaCurrent.setText(activeText ?? '');
+				const yaCount = navSection?.querySelector<HTMLElement>('.ya-count');
+				if (yaCount) {
+					yaCount.setText(activeIndex !== null && total > 0 ? `${activeIndex + 1}/${total} headings` : (total > 0 ? `–/${total} headings` : ''));
+				}
+				break;
+			}
+			case 'reading-player': {
+				const track = section.querySelector<HTMLElement>('.scrub-track');
+				if (track) {
+					if (activeIndex !== null && total > 0) {
+						track.dataset.progress = `${activeIndex + 1}/${total}`;
+					} else {
+						track.removeAttribute('data-progress');
+					}
+				}
+				break;
+			}
+			case 'scrub-reader': {
+				const waveStrip = section.querySelector<HTMLElement>('.wave-strip');
+				if (waveStrip) this.applyWaveState(waveStrip, activeIndex);
+				const posRow = section.querySelector<HTMLElement>('.pos-row');
+				if (posRow) this.renderNnPosRow(posRow, activeIndex);
+				break;
+			}
+			case 'ink-vermilion': {
+				const colophon = this.contentEl.querySelector<HTMLElement>('.ink-colophon');
+				if (colophon) {
+					const scene = activeIndex !== null ? pad2(activeIndex + 1) : '01';
+					colophon.setText(`PART ${toRoman(Math.max(1, this.currentFilePosition + 1))} · SCENE ${scene}`);
+				}
+				break;
+			}
+			case 'tracklist': {
+				const tag = this.contentEl.querySelector<HTMLElement>('.file-container.current .file-tag');
+				if (tag && total > 0) {
+					tag.setText(activeIndex !== null ? `${activeIndex + 1}/${total}` : `${total}`);
+				}
+				break;
+			}
 		}
 	}
 
@@ -739,6 +1082,8 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			const lineMatches = Array.from(section.querySelectorAll<HTMLElement>('.basic-heading[data-line]'))
 				.map(el => ({ line: Number(el.dataset.line), el }));
 
+			let activeIndex: number | null = null;
+			let activeText: string | null = null;
 			for (const el of headingEls) {
 				el.classList.remove('cf-current');
 			}
@@ -749,6 +1094,8 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				const match = lineMatches.find(m => m.line === currentLine);
 				if (match) {
 					match.el.classList.add('cf-current');
+					activeIndex = lineMatches.indexOf(match);
+					activeText = (match.el.querySelector('.heading-text')?.textContent ?? '').trim() || null;
 					if (currentLine !== this.lastHighlightedLine && this.outlineVisible && !this.disposed) {
 						match.el.scrollIntoView({ block: 'nearest' });
 					}
@@ -756,6 +1103,29 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				this.lastHighlightedLine = currentLine;
 			} else {
 				this.lastHighlightedLine = null;
+			}
+
+			if (this.activeVariant === 're-hud') {
+				// HUD outline ticks: ✓ already read / ► here / ○ still due, relative to the active heading.
+				for (let i = 0; i < headingEls.length; i++) {
+					headingEls[i].classList.toggle('is-read', activeIndex !== null && i < activeIndex);
+					headingEls[i].classList.toggle('is-due', activeIndex !== null && i > activeIndex);
+				}
+			}
+
+			this.updateVariantDynamicUI(section, activeIndex, lineMatches.length, activeText);
+		}
+
+		// Inline outlines under the current file row get the same active-heading marker.
+		const inlineContainers = Array.from(this.contentEl.querySelectorAll<HTMLElement>('.file-container.current[data-outline-file]'));
+		for (const container of inlineContainers) {
+			if (container.dataset.outlineFile !== activeFile?.path) continue;
+			const lineMatches = Array.from(container.querySelectorAll<HTMLElement>('.basic-heading[data-line]'))
+				.map(el => ({ line: Number(el.dataset.line), el }));
+			const cursorLine = this.getCurrentCursorLine();
+			const currentLine = cursorLine === null ? null : findCurrentHeadingLine(lineMatches, cursorLine);
+			for (const match of lineMatches) {
+				match.el.classList.toggle('cf-current', currentLine !== null && match.line === currentLine);
 			}
 		}
 	}
@@ -771,12 +1141,16 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 		// Get display settings
 		// const displayMode = this.plugin.settings.displayMode; // Removed
-		const styleMode = this.plugin.settings.styleMode;
 		const showNavigation = this.plugin.settings.showNavigation;
+
+		// Grouped theme system: resolve group + variant for the current settings and vault mode,
+		// stamping data-cfn-* attributes that styles.css scopes the variant rules against.
+		this.wordCountEntries = [];
 
 		// Create header
 		const headerContainer = container.createDiv({ cls: 'folder-view-header' });
 		headerContainer.createEl("h6", { text: "Current Folder Notes" });
+		this.resolveViewTheme();
 
 		// Get current file info and folder path
 		const activeFile = this.app.workspace.getActiveFile();
@@ -820,7 +1194,6 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			text: parentFolderPath
 		});
 		pathDisplay.style.fontSize = 'var(--font-smaller)';
-		pathDisplay.style.color = 'var(--text-muted)';
 		pathDisplay.style.marginBottom = '10px';
 		pathDisplay.style.wordBreak = 'break-word';
 
@@ -888,6 +1261,10 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		files.sort((a, b) => getSortKey(a.basename) - getSortKey(b.basename));
 		const currentFileIndex = files.findIndex(file => file.path === currentFilePath);
 
+		// List stats drive the mono labels (tracklist chapter counter / colophon part number).
+		this.currentFilePosition = currentFileIndex;
+		this.currentFolderFileCount = files.length;
+
 		// Create main content container
 		const mainContent = container.createDiv({ cls: 'main-content' });
 
@@ -895,8 +1272,22 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		if (showNavigation && currentFileIndex !== -1) {
 			const navigationSection = mainContent.createDiv({ cls: 'navigation-section' });
 
+			// Re HUD keeps nav, title and XP bar inside one framed banner; other variants stack plain rows.
+			let bannerHost: HTMLElement = navigationSection;
+			let hudTitleSlot: HTMLElement | null = null;
+			if (this.activeVariant === 're-hud') {
+				const hudBanner = navigationSection.createDiv({ cls: 'hud-banner' });
+				bannerHost = hudBanner;
+				hudTitleSlot = hudBanner.createDiv({ cls: 'hud-title-slot' });
+			}
+
 			// Navigation header with prev/next
-			const navHeader = navigationSection.createDiv({ cls: 'navigation-header' });
+			const navHeader = bannerHost.createDiv({ cls: 'navigation-header' });
+
+			// Reading Player transport readout (CHAPTER n/m), rendered by the header ::after.
+			if (this.activeVariant === 'reading-player') {
+				navHeader.dataset.chapter = `${currentFileIndex + 1}/${files.length}`;
+			}
 
 			// Previous note
 			if (currentFileIndex > 0) {
@@ -907,12 +1298,17 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				prevLink.createSpan({ cls: 'nav-direction', text: 'Previous' });
 				prevLink.createSpan({
 					cls: 'nav-title',
-					text: this.getShortNoteName(prevNote.basename)
+					text: fileNumber(prevNote.basename, currentFileIndex - 1)
 				});
 				prevLink.setAttribute('aria-label', `Previous: ${prevNote.basename}`);
 				prevLink.addEventListener('click', () => {
 					this.safeOpenFile(prevNote);
 				});
+			}
+
+			// Departure board overline rides centered between the two pills.
+			if (this.activeVariant === 'departure-board') {
+				navHeader.createDiv({ cls: 'board-overline', text: 'Folder Notes — Station Board' });
 			}
 
 			// Next note
@@ -924,12 +1320,31 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				nextIcon.innerHTML = `<svg viewBox="0 0 100 100" class="arrow-right" width="16" height="16"><path fill="currentColor" stroke="currentColor" d="M 40,20 L 70,50 L 40,80"></path></svg>`;
 				nextLink.createSpan({
 					cls: 'nav-title',
-					text: this.getShortNoteName(nextNote.basename)
+					text: fileNumber(nextNote.basename, currentFileIndex + 1)
 				});
 				nextLink.setAttribute('aria-label', `Next: ${nextNote.basename}`);
 				nextLink.addEventListener('click', () => {
 					this.safeOpenFile(nextNote);
 				});
+			}
+
+			// HUD frame content: title slot (filled by the outline builder) + completed-chapters bar.
+			if (this.activeVariant === 're-hud' && hudTitleSlot) {
+				const xp = bannerHost.createDiv({ cls: 'xp' });
+				const xpTrack = xp.createDiv({ cls: 'xp-track' });
+				const readCount = Math.max(0, currentFileIndex);
+				const xpFillPct = files.length > 0 ? Math.round((readCount / files.length) * 100) : 0;
+				xpTrack.style.setProperty('--cfn-xp-fill', `${xpFillPct}%`);
+				xp.createDiv({ cls: 'xp-caption', text: `${readCount} OF ${files.length} READ` });
+			}
+
+			// YOU ARE AT strip for the departure board (current/count filled by the cursor indicator).
+			if (this.activeVariant === 'departure-board') {
+				const youAreStrip = navigationSection.createDiv({ cls: 'youare-strip' });
+				youAreStrip.createSpan({ cls: 'ya-label', text: 'You Are At' });
+				youAreStrip.createSpan({ cls: 'ya-trail', text: boardTitle(files[currentFileIndex].basename) });
+				youAreStrip.createSpan({ cls: 'ya-current' });
+				youAreStrip.createSpan({ cls: 'ya-count' });
 			}
 
 			// Current note outline - LAZY LOAD
@@ -956,34 +1371,8 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		const displayedFiles = files.slice(0, MAX_FILES_DISPLAY);
 		const hasMoreFiles = files.length > MAX_FILES_DISPLAY;
 
-		// Queue-based file reading with concurrency limit to prevent memory issues
-		const MAX_CONCURRENT_READS = 5;
-		let activeReads = 0;
-		const readQueue: Array<() => Promise<void>> = [];
-		let isProcessingQueue = false;
-
-		const processQueue = async () => {
-			if (isProcessingQueue) return;
-			isProcessingQueue = true;
-
-			while (readQueue.length > 0 && activeReads < MAX_CONCURRENT_READS) {
-				const task = readQueue.shift();
-				if (task) {
-					activeReads++;
-					task().finally(() => {
-						activeReads--;
-						processQueue();
-					});
-				}
-			}
-
-			isProcessingQueue = false;
-		};
-
-		const queueFileRead = (task: () => Promise<void>) => {
-			readQueue.push(task);
-			processQueue();
-		};
+		// Word-count chips render only in variants that display them (see WORD_COUNT_VARIANTS).
+		const wordsOn = this.plugin.settings.showWordCounts && WORD_COUNT_VARIANTS.has(this.activeVariant);
 
 		// Process files in batches to prevent UI freezing
 		const BATCH_SIZE = 20;
@@ -993,11 +1382,17 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			for (let i = startIdx; i < endIdx; i++) {
 				const file = displayedFiles[i];
 				const isCurrentFile = file.path === currentFilePath;
+				const positionState = isCurrentFile ? 'current' : this.statusClassFor(i, currentFileIndex);
 				const fileContainer = listContainer.createDiv({
-					cls: isCurrentFile ? 'file-container current' : 'file-container'
+					cls: `file-container ${positionState}`.trim()
 				});
 
-				this.createFileLink(fileContainer, file, currentFilePath, parentFolderPath);
+				// Inline outlines under the current row are marker targets for the cursor indicator.
+				if (isCurrentFile) {
+					fileContainer.dataset.outlineFile = file.path;
+				}
+
+				this.createFileLink(fileContainer, file, currentFilePath, i, wordsOn);
 
 				// Only load outlines if explicitly enabled
 				if (this.plugin.settings.includeListFileOutlines) {
@@ -1008,7 +1403,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 					});
 
 					// Queue the file read instead of immediate async
-					queueFileRead(async () => {
+					this.enqueueRead(async () => {
 						if (this.disposed || !this.contentEl.isConnected) {
 							return;
 						}
@@ -1029,6 +1424,8 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 							} else {
 								outlinePlaceholder.remove();
 							}
+							// New inline headings may now carry the active marker.
+							this.applyCurrentHeadingIndicator();
 						} catch (err) {
 							console.error("Error loading outline:", err);
 							outlinePlaceholder.setText("Failed to load outline");
@@ -1064,41 +1461,85 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		// Apply display classes
 		container.classList.add('compact-mode'); // Always use compact mode
 		// container.classList.toggle('expanded-mode', displayMode === 'expanded'); // Removed
-		container.classList.toggle('minimal-style', styleMode === 'minimal');
-		container.classList.toggle('fancy-style', styleMode === 'fancy');
-		container.classList.toggle('neobrutalist-style', styleMode === 'neobrutalist');
 		const shouldApplyBiggerText = this.plugin.settings.biggerText &&
 			(!this.plugin.settings.biggerTextMobileOnly || Platform.isMobile);
 		container.classList.toggle('bigger-text', shouldApplyBiggerText);
 
 	}
 
-	// Helper function to create file links with consistent styling
-	createFileLink(container: HTMLElement, file: any, currentFilePath: string, parentFolderPath: string): void {
-		const p = container.createEl('p');
-		const a = p.createEl('a', { text: file.basename });
+	// Helper function to create file links.
+	// Chapter links split into <span class="file-number">NN</span><span class="file-title">Title</span>;
+	// number = first digit run in the basename, else the 1-based zero-padded position in the sorted list.
+	createFileLink(container: HTMLElement, file: TFile, currentFilePath: string, position: number, wordsOn = false): void {
+		const variant = this.activeVariant;
 
+		// Use cached title case to avoid repeated regex operations
+		let titleText = file.basename;
 		if (this.plugin.settings.prettyTitleCase) {
-			// Use cached title case to avoid repeated regex operations
 			const cachedTitle = this.titleCaseCache.get(file.basename);
 			if (cachedTitle) {
-				a.innerText = cachedTitle;
+				titleText = cachedTitle;
 			} else {
 				const titleCased = file.basename.replace(/\w\S*/g, (txt: string) => {
 					return txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase();
 				});
 				this.titleCaseCache.set(file.basename, titleCased);
-				a.innerText = titleCased;
+				titleText = titleCased;
 			}
+		}
+
+		const a = container.createEl('a');
+		a.createSpan({ cls: 'file-number', text: fileNumber(file.basename, position) });
+		a.createSpan({ cls: 'file-title', text: titleText });
+
+		if (variant === 'tracklist') {
+			// Tracklist position tag: the note's heading count; the current row shows the cursor
+			// position ("3/5") once the indicator knows it.
+			const totalHeadings = this.app.metadataCache.getFileCache(file)?.headings?.length ?? 0;
+			a.createSpan({ cls: 'file-tag', text: totalHeadings > 0 ? `${totalHeadings}` : '–' });
+		}
+
+		// Word-count chips where the theme uses them; resolved through the shared read queue.
+		let textEl: HTMLElement | null = null;
+		let barEl: HTMLElement | null = null;
+		if (wordsOn) {
+			if (variant === 'word-bars') {
+				const meta = a.createSpan({ cls: 'file-meta' });
+				barEl = meta.createEl('i', { cls: 'word-bar' });
+				textEl = meta.createSpan({ cls: 'file-count' });
+			} else {
+				textEl = a.createSpan({ cls: 'file-wordcount' });
+			}
+		}
+		const entry = { path: file.path, count: 0, textEl, barEl };
+		if (textEl) {
+			this.wordCountEntries.push(entry);
+			this.enqueueRead(async () => {
+				if (this.disposed || !this.contentEl.isConnected) {
+					return;
+				}
+				try {
+					const count = await this.plugin.readWordCount(file);
+					if (this.disposed || !this.contentEl.isConnected) {
+						return;
+					}
+					entry.count = count;
+					entry.textEl?.setText(formatWordCount(count, variant === 'flat-deck' ? 'k-words' : 'K'));
+					if (variant === 'word-bars') {
+						this.applyWordBarEntries();
+					}
+				} catch (err) {
+					console.warn('[CFN] word count read failed:', err);
+				}
+			});
 		}
 
 		// Apply styling
 		a.className = 'folder-notes-style';
 
-		// If current file, add special styling
+		// If current file, add special styling (theme CSS carries the visual)
 		if (file.path === currentFilePath) {
 			a.className += ' current-file';
-			a.innerText = '\u2605 ' + a.innerText;
 		}
 
 		// Add hover effects
@@ -1109,6 +1550,22 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		a.addEventListener('click', () => {
 			this.safeOpenFile(file);
 		});
+	}
+
+	// Position-based status class for the departure board / HUD read states ("harmless elsewhere").
+	private statusClassFor(position: number, currentIndex: number): string {
+		if (currentIndex < 0) return 'is-due';
+		return position < currentIndex ? 'is-read' : 'is-due';
+	}
+
+	// Rescale the word-bars so the longest chapter always spans the largest bar width.
+	private applyWordBarEntries(): void {
+		const entries = this.wordCountEntries.filter((entry) => entry.barEl !== null && entry.count > 0);
+		if (entries.length === 0) return;
+		const maxCount = Math.max(...entries.map((entry) => entry.count));
+		for (const entry of entries) {
+			entry.barEl?.style.setProperty('width', `${wordBarWidth(entry.count, maxCount)}px`);
+		}
 	}
 
 	// Helper method to show empty state
@@ -1262,16 +1719,23 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 		const MAX_FILES_DISPLAY = this.plugin.settings.maxFilesDisplay; // Use the setting value
 		const displayedFiles = files.slice(0, MAX_FILES_DISPLAY);
+		const currentIndex = files.findIndex((file) => file.path === currentFilePath);
+		const wordsOn = this.plugin.settings.showWordCounts && WORD_COUNT_VARIANTS.has(this.activeVariant);
 
-		for (const file of displayedFiles) {
+		for (let i = 0; i < displayedFiles.length; i++) {
+			const file = displayedFiles[i];
 			if (this.disposed || !this.contentEl.isConnected) {
 				return false;
 			}
 			const isCurrentFile = file.path === currentFilePath;
+			const positionState = isCurrentFile ? 'current' : this.statusClassFor(i, currentIndex);
 			const fileContainer = listContainer.createDiv({
-				cls: isCurrentFile ? 'file-container current' : 'file-container'
+				cls: `file-container ${positionState}`.trim()
 			});
-			this.createFileLink(fileContainer, file, currentFilePath, '');
+			if (isCurrentFile) {
+				fileContainer.dataset.outlineFile = file.path;
+			}
+			this.createFileLink(fileContainer, file, currentFilePath, i, wordsOn);
 		}
 
 		if (files.length > MAX_FILES_DISPLAY) {
@@ -1446,15 +1910,45 @@ class CurrentFolderNotesDisplaySettingTab extends PluginSettingTab {
 				}));
 
 		new Setting(displayEl)
-			.setName('Style mode')
-			.setDesc('Choose between minimal, fancy, and neobrutalist styles.')
+			.setName('Theme group')
+			.setDesc('Pick a family of looks for the panel. Variants cycle inside the group with the ⟳ button on the panel; Typographic auto-switches between dark and light instead of cycling.')
+			.addDropdown(dropdown => {
+				for (const [value, label] of THEME_GROUP_LABELS) {
+					dropdown.addOption(value, label);
+				}
+				return dropdown
+					.setValue(this.plugin.settings.themeGroup)
+					.onChange(async (value) => {
+						if (isThemeGroup(value)) {
+							this.plugin.settings.themeGroup = value;
+							// A new group starts at its first variant.
+							this.plugin.settings.themeVariantIndex = 0;
+							this.debouncedSave();
+						}
+					});
+			});
+
+		new Setting(displayEl)
+			.setName('Active heading marker')
+			.setDesc('How the heading under the cursor is marked in the outline and inline lists.')
 			.addDropdown(dropdown => dropdown
-				.addOption('minimal', 'Minimal')
-				.addOption('fancy', 'Fancy')
-				.addOption('neobrutalist', 'Neobrutalist')
-				.setValue(this.plugin.settings.styleMode)
+				.addOption('underline', 'Underline')
+				.addOption('scribble', 'Scribble ellipse')
+				.setValue(this.plugin.settings.headingMarker)
 				.onChange(async (value) => {
-					this.plugin.settings.styleMode = value as 'minimal' | 'fancy' | 'neobrutalist';
+					if (isHeadingMarker(value)) {
+						this.plugin.settings.headingMarker = value;
+						this.debouncedSave();
+					}
+				}));
+
+		new Setting(displayEl)
+			.setName('Show word counts')
+			.setDesc('Compute per-note word counts for themes that display them (word bars, flat deck, HUD, scrub reader, reading player). Turning this off skips the extra reads.')
+			.addToggle(toggle => toggle
+				.setValue(this.plugin.settings.showWordCounts)
+				.onChange(async (value) => {
+					this.plugin.settings.showWordCounts = value;
 					this.debouncedSave();
 				}));
 

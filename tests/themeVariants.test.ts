@@ -1,0 +1,152 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import {
+	fileNumber,
+	formatWordCount,
+	computeSectionLengths,
+	computeWaveBars,
+	pad2,
+	resolveThemeVariant,
+	toRoman,
+	waveNeedlePct,
+	wordBarWidth,
+	THEME_GROUPS,
+	WORD_COUNT_VARIANTS,
+} from '../themeVariants.ts';
+
+describe('resolveThemeVariant', () => {
+	it('clamps a persisted index instead of wrapping', () => {
+		assert.deepStrictEqual(resolveThemeVariant('numeral', 7, true), { variant: 'flat-deck', index: 1, count: 2 });
+		assert.deepStrictEqual(resolveThemeVariant('status', -3, true), { variant: 'departure-board', index: 0, count: 2 });
+	});
+
+	it('resolves the group-1 mode pair and never cycles', () => {
+		assert.deepStrictEqual(resolveThemeVariant('typographic', 0, true), { variant: 'word-bars', index: 0, count: 1 });
+		assert.deepStrictEqual(resolveThemeVariant('typographic', 4, false), { variant: 'leader-dots', index: 0, count: 1 });
+		assert.strictEqual(THEME_GROUPS.typographic.cycleEnabled, false);
+	});
+
+	it('identifies 3 dark identity variants and exactly 1 light variant', () => {
+		assert.deepStrictEqual(resolveThemeVariant('identity', 2, true), { variant: 'edge-tabs', index: 2, count: 3 });
+		assert.deepStrictEqual(resolveThemeVariant('identity', 99, false), { variant: 'swiss-index', index: 0, count: 1 });
+	});
+
+	it('keeps mode-independent groups identical per mode', () => {
+		for (const group of ['numeral', 'status', 'position'] as const) {
+			assert.deepStrictEqual(THEME_GROUPS[group].dark, THEME_GROUPS[group].light);
+			assert.strictEqual(THEME_GROUPS[group].cycleEnabled, true);
+		}
+	});
+});
+
+describe('word-count gating', () => {
+	it('covers exactly the themes that display counts', () => {
+		for (const variant of ['word-bars', 'flat-deck', 're-hud', 'scrub-reader', 'reading-player']) {
+			assert.ok(WORD_COUNT_VARIANTS.has(variant as any), variant);
+		}
+		for (const variant of ['leader-dots', 'book-plates', 'departure-board', 'tracklist', 'ink-vermilion', 'edge-tabs', 'swiss-index']) {
+			assert.ok(!WORD_COUNT_VARIANTS.has(variant as any), variant);
+		}
+	});
+});
+
+describe('fileNumber', () => {
+	it('uses the first digit run in the basename', () => {
+		assert.strictEqual(fileNumber('Chapter 06 — The Salt Road', 5), '06');
+		assert.strictEqual(fileNumber('T12 Foo', 3), '12');
+		assert.strictEqual(fileNumber('Untitled 2', 0), '2');
+	});
+
+	it('falls back to the 1-based zero-padded position', () => {
+		assert.strictEqual(fileNumber('Hollow Bells', 0), '01');
+		assert.strictEqual(fileNumber('The Toll House', 6), '07');
+	});
+});
+
+describe('formatWordCount', () => {
+	it('formats K-style and k-words-style counts', () => {
+		assert.strictEqual(formatWordCount(3412, 'K'), '3.4K');
+		assert.strictEqual(formatWordCount(3412, 'k-words'), '3.4k words');
+		assert.strictEqual(formatWordCount(937, 'K'), '937');
+		assert.strictEqual(formatWordCount(3000, 'K'), '3.0K');
+		assert.strictEqual(formatWordCount(3000, 'k-words'), '3k words');
+	});
+
+	it('scales word bars 6..44px', () => {
+		assert.strictEqual(wordBarWidth(0, 4800), 6);
+		assert.strictEqual(wordBarWidth(4800, 4800), 44);
+		assert.strictEqual(wordBarWidth(2400, 4800), 25);
+		assert.strictEqual(wordBarWidth(4800, 0), 6);
+	});
+});
+
+describe('computeSectionLengths', () => {
+	const content = [
+		'# A',      // line 0
+		'aa',       // line 1
+		'## B',     // line 2
+		'',         // line 3
+		'ccc',      // line 4
+		'### C',    // line 5
+		'dddd',     // line 6
+	];
+
+	it('measures chars from each heading to the next', () => {
+		const text = content.join('\n');
+		const at = (needle: string): number => text.indexOf(needle);
+		const lens = computeSectionLengths(text, [0, 2, 5]);
+		assert.deepStrictEqual(lens, [at('## B'), at('### C') - at('## B'), text.length - at('### C')]);
+		assert.ok(lens[1] > lens[0]);
+	});
+
+	it('last section reaches the end of the file', () => {
+		const text = content.join('\n');
+		const lens = computeSectionLengths(text, [5]);
+		assert.strictEqual(lens[0], text.length - text.indexOf('### C'));
+	});
+
+	it('survives headings past EOF and empty inputs', () => {
+		assert.deepStrictEqual(computeSectionLengths('', []), []);
+		assert.ok(computeSectionLengths('x', [0, 5, 9]).every((n) => n >= 1));
+	});
+});
+
+describe('computeWaveBars', () => {
+	it('returns even fallback heights with an empty outline', () => {
+		const layout = computeWaveBars([]);
+		assert.strictEqual(layout.heights.length, 47);
+		assert.ok(layout.heights.every((h) => h === 12));
+		assert.ok(layout.barSection.every((s) => s === 0));
+	});
+
+	it('produces 47 bars clamped to 6..44px mapped to sections', () => {
+		const layout = computeWaveBars([10, 1000, 500, 50]);
+		assert.strictEqual(layout.heights.length, 47);
+		assert.ok(layout.heights.every((h) => h >= 6 && h <= 44));
+		// Fat middle section claims the middle bars; tiny last section only gets the tail.
+		assert.ok(layout.barSection.filter((s) => s === 1).length > layout.barSection.filter((s) => s === 0).length);
+		assert.strictEqual(layout.barSection[46], 3);
+	});
+});
+
+describe('waveNeedlePct', () => {
+	it('sits at the cumulative length before the active section', () => {
+		assert.strictEqual(waveNeedlePct([50, 50], 0), 0);
+		assert.strictEqual(waveNeedlePct([50, 50], 1), 50);
+		assert.strictEqual(waveNeedlePct([50, 50], 2), 100);
+		assert.strictEqual(waveNeedlePct([], 3), 50);
+	});
+});
+
+describe('roman + padding helpers', () => {
+	it('renders roman numerals for the ink colophon', () => {
+		assert.strictEqual(toRoman(6), 'VI');
+		assert.strictEqual(toRoman(1), 'I');
+		assert.strictEqual(toRoman(11), 'XI');
+	});
+
+	it('pads 1-based counters', () => {
+		assert.strictEqual(pad2(5), '05');
+		assert.strictEqual(pad2(0), '01');
+	});
+});
