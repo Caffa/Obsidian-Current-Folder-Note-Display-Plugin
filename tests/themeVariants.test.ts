@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import {
+	fileDisplayTitle,
 	fileNumber,
 	formatWordCount,
 	computeSectionLengths,
@@ -60,6 +61,32 @@ describe('fileNumber', () => {
 	it('falls back to the 1-based zero-padded position', () => {
 		assert.strictEqual(fileNumber('Hollow Bells', 0), '01');
 		assert.strictEqual(fileNumber('The Toll House', 6), '07');
+	});
+});
+
+describe('fileDisplayTitle', () => {
+	it('strips chapter label + number + separator', () => {
+		assert.strictEqual(fileDisplayTitle('Chapter 06 — The Salt Road'), 'The Salt Road');
+		assert.strictEqual(fileDisplayTitle('Chapter 06 - The Salt Road'), 'The Salt Road');
+		assert.strictEqual(fileDisplayTitle('Chapter 06: Crossing the Flats'), 'Crossing the Flats');
+	});
+
+	it('strips bare leading numbers with any separator', () => {
+		assert.strictEqual(fileDisplayTitle('06 - Northward'), 'Northward');
+		assert.strictEqual(fileDisplayTitle('06 — Northward'), 'Northward');
+		assert.strictEqual(fileDisplayTitle('06: Ink & Ash'), 'Ink & Ash');
+		assert.strictEqual(fileDisplayTitle('06. Ink & Ash'), 'Ink & Ash');
+		assert.strictEqual(fileDisplayTitle('06 Northward'), 'Northward');
+	});
+
+	it('passes plain titles through untouched', () => {
+		assert.strictEqual(fileDisplayTitle('Preamble'), 'Preamble');
+		assert.strictEqual(fileDisplayTitle('The 06th floor'), 'The 06th floor');
+		assert.strictEqual(fileDisplayTitle('Chapter Six'), 'Chapter Six');
+	});
+
+	it('falls back to the basename when nothing would remain', () => {
+		assert.strictEqual(fileDisplayTitle('06'), '06');
 	});
 });
 

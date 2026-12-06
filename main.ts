@@ -21,6 +21,7 @@ import { claimOrUseHeadingCore, getHeadingCoreApi, HEADING_CORE_UPDATED } from '
 import { findCurrentHeadingLine } from './currentHeading';
 import {
 	boardTitle,
+	fileDisplayTitle,
 	fileNumber,
 	formatWordCount,
 	computeSectionLengths,
@@ -219,11 +220,11 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 		};
 		window.addEventListener(HEADING_CORE_UPDATED, this.headingCoreUpdatedListener);
 
-		// Groups 1 and 5 switch variants with the vault's dark/light mode. The CSS resolves the
-		// visuals from body.theme-dark/light itself; this observer only re-resolves the cheap
-		// DOM bits (data-* attributes + cycle pill label) so no full re-render is needed.
+		// Group 1 and 5 switch variants with the vault's dark/light mode. Any flip re-runs the
+		// render path (same one the cycle button uses): attribute re-stamping alone would leave
+		// mode-specific DOM (word-bars meta chips, identity mono labels) inside the new variant.
 		const themeObserver = new MutationObserver(debounce(() => {
-			for (const view of this.outlineViews) view.reResolveThemeAttributes();
+			void this.refreshView();
 		}, 100, true));
 		themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 		this.register(() => themeObserver.disconnect());
@@ -416,7 +417,6 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 	private debouncedOutlineReveal: Debouncer<[], void>;
 
 	// ---- grouped theme state (see themeVariants.ts) ----
-	private activeGroup: CfnThemeGroup = 'typographic';
 	private activeVariant: CfnVariantName = 'word-bars';
 	private variantIndexInGroup = 0; // 0-based, within the current mode's list
 	private variantCount = 1;
@@ -466,13 +466,10 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 	/**
 	 * Resolves group + variant for the current settings and vault mode and stamps the
-	 * data-* attributes the styles.css variant blocks scope against. Cheap: called per
-	 * render and on theme flips (no re-render needed — body-scoped CSS covers visuals,
-	 * this keeps the DOM honest for groups 1 and 5).
+	 * data-* attributes the styles.css variant blocks scope against (per render).
 	 */
 	resolveViewTheme(): void {
 		const settings = this.plugin.settings;
-		this.activeGroup = settings.themeGroup;
 		const resolved = resolveThemeVariant(settings.themeGroup, settings.themeVariantIndex, this.isVaultDark());
 		this.activeVariant = resolved.variant;
 		this.variantIndexInGroup = resolved.index;
@@ -485,12 +482,6 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		content.dataset.cfnMarker = settings.headingMarker;
 		content.dataset.cfnWords = settings.showWordCounts && WORD_COUNT_VARIANTS.has(resolved.variant) ? 'on' : 'off';
 		this.ensureCyclePill();
-	}
-
-	/** Theme flipped at runtime: re-resolve the cheap DOM bits without a rebuild. */
-	reResolveThemeAttributes(): void {
-		if (this.disposed || !this.contentEl.isConnected) return;
-		this.resolveViewTheme();
 	}
 
 	/** Cycle pill in the folder-view-header row. Hidden for group 1 and single-variant modes. */
@@ -861,8 +852,30 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				level: this.headingLevelOfClass(el.classList)
 			}));
 
+		if (variant === 'reading-player') {
+			this.positionScrubberTicks(headingsHost);
+		}
 		if (variant === 'scrub-reader') {
 			this.startWaveformRead(section, file);
+		}
+	}
+
+	/**
+	 * Scrubber ticks: heading i of n sits at i/(n-1) mapped into 2%..98% (inline --cfn-tick-x;
+	 * CSS centers the tick on it). Guarded for n ≤ 1 (single tick at 50%). Edge ticks clamp the
+	 * active-heading label so it never overflows the panel edge.
+	 */
+	private positionScrubberTicks(track: HTMLElement): void {
+		const ticks = Array.from(track.querySelectorAll<HTMLElement>('.basic-heading'));
+		const total = ticks.length;
+		for (let i = 0; i < total; i++) {
+			const tick = ticks[i];
+			const pct = total <= 1 ? 50 : 2 + (96 * i) / (total - 1);
+			tick.style.setProperty('--cfn-tick-x', `${pct}%`);
+			tick.dataset.tickEdge = pct >= 90 ? 'right' : pct <= 8 ? 'left' : '';
+			if (!tick.dataset.tickEdge) {
+				delete tick.dataset.tickEdge;
+			}
 		}
 	}
 
@@ -1069,9 +1082,11 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 	}
 
 	applyCurrentHeadingIndicator(): void {
-		if (!this.plugin.settings.highlightCurrentHeading) {
+		const markEnabled = this.plugin.settings.highlightCurrentHeading;
+		if (!markEnabled) {
+			// Only the inline heading marker is gated by the setting; the variant position
+			// indicators below must keep updating (needle, pos row, YOU-ARE-AT, progress).
 			this.clearCurrentHeadingHighlight();
-			return;
 		}
 
 		const activeFile = this.app.workspace.getActiveFile();
@@ -1093,12 +1108,14 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			if (currentLine !== null) {
 				const match = lineMatches.find(m => m.line === currentLine);
 				if (match) {
-					match.el.classList.add('cf-current');
+					if (markEnabled) {
+						match.el.classList.add('cf-current');
+						if (currentLine !== this.lastHighlightedLine && this.outlineVisible && !this.disposed) {
+							match.el.scrollIntoView({ block: 'nearest' });
+						}
+					}
 					activeIndex = lineMatches.indexOf(match);
 					activeText = (match.el.querySelector('.heading-text')?.textContent ?? '').trim() || null;
-					if (currentLine !== this.lastHighlightedLine && this.outlineVisible && !this.disposed) {
-						match.el.scrollIntoView({ block: 'nearest' });
-					}
 				}
 				this.lastHighlightedLine = currentLine;
 			} else {
@@ -1116,7 +1133,8 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			this.updateVariantDynamicUI(section, activeIndex, lineMatches.length, activeText);
 		}
 
-		// Inline outlines under the current file row get the same active-heading marker.
+		// Inline outlines under the current file row get the same active-heading marker
+		// (also gated by the setting — it is the marker, not a position indicator).
 		const inlineContainers = Array.from(this.contentEl.querySelectorAll<HTMLElement>('.file-container.current[data-outline-file]'));
 		for (const container of inlineContainers) {
 			if (container.dataset.outlineFile !== activeFile?.path) continue;
@@ -1125,7 +1143,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			const cursorLine = this.getCurrentCursorLine();
 			const currentLine = cursorLine === null ? null : findCurrentHeadingLine(lineMatches, cursorLine);
 			for (const match of lineMatches) {
-				match.el.classList.toggle('cf-current', currentLine !== null && match.line === currentLine);
+				match.el.classList.toggle('cf-current', markEnabled && currentLine !== null && match.line === currentLine);
 			}
 		}
 	}
@@ -1473,22 +1491,28 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 	createFileLink(container: HTMLElement, file: TFile, currentFilePath: string, position: number, wordsOn = false): void {
 		const variant = this.activeVariant;
 
+		// Strip the leading chapter number so the row doesn't repeat the .file-number column.
+		// ("Chapter 06 — The Salt Road" → "The Salt Road", "06 - Northward" → "Northward")
+		const bareTitle = fileDisplayTitle(file.basename);
+
 		// Use cached title case to avoid repeated regex operations
-		let titleText = file.basename;
+		let titleText = bareTitle;
 		if (this.plugin.settings.prettyTitleCase) {
-			const cachedTitle = this.titleCaseCache.get(file.basename);
+			const cachedTitle = this.titleCaseCache.get(bareTitle);
 			if (cachedTitle) {
 				titleText = cachedTitle;
 			} else {
-				const titleCased = file.basename.replace(/\w\S*/g, (txt: string) => {
+				const titleCased = bareTitle.replace(/\w\S*/g, (txt: string) => {
 					return txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase();
 				});
-				this.titleCaseCache.set(file.basename, titleCased);
+				this.titleCaseCache.set(bareTitle, titleCased);
 				titleText = titleCased;
 			}
 		}
 
 		const a = container.createEl('a');
+		// Full basename (with the chapter number) stays available to assistive tech.
+		a.setAttribute('aria-label', file.basename);
 		a.createSpan({ cls: 'file-number', text: fileNumber(file.basename, position) });
 		a.createSpan({ cls: 'file-title', text: titleText });
 

@@ -1880,14 +1880,18 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
 
 .view-content[data-cfn-group="position"][data-cfn-variant="reading-player"] .scrub-track .basic-heading {
     position: absolute;
+    left: var(--cfn-tick-x, 2%);
+    transform: translateX(-50%);
     width: 2px;
     height: 8px;
     top: 5.5px;
     border-radius: 1px;
     background: var(--cfn-faint);
     cursor: pointer;
-    padding: 8px 0; /* fatter click target around the tick */
+    /* fatter click target: the padding paints no background (content-box clip) */
+    padding: 8px 3px;
     box-sizing: content-box;
+    background-clip: content-box;
 }
 
 .view-content[data-cfn-group="position"][data-cfn-variant="reading-player"] .scrub-track .basic-heading .heading-text {
@@ -1923,6 +1927,20 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     white-space: nowrap;
     color: var(--cfn-accent);
     font-weight: 400;
+}
+
+/* Edge clamping: the rightmost active tick grows its label leftward and lifts it above
+ * the track (keeps it off the right-anchored "n/m" readout); leftmost grows rightward. */
+.view-content[data-cfn-group="position"][data-cfn-variant="reading-player"] .scrub-track .basic-heading.cf-current[data-tick-edge="right"] .heading-text {
+    top: -14px;
+    left: auto;
+    right: 1px;
+    transform: none;
+}
+
+.view-content[data-cfn-group="position"][data-cfn-variant="reading-player"] .scrub-track .basic-heading.cf-current[data-tick-edge="left"] .heading-text {
+    left: 0;
+    transform: none;
 }
 
 /* "3/5" mono readout at the right end (set via data-progress) */

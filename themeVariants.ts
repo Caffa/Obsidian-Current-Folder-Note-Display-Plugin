@@ -105,6 +105,25 @@ export function boardTitle(basename: string): string {
 	return match ? match[1].trim() : basename;
 }
 
+/**
+ * Row display title: strips the leading chapter label + number + separator
+ * ("Chapter 06 — The Salt Road" → "The Salt Road", "06 - Northward" → "Northward").
+ * Bare digit prefixes ("06 Northward") also strip; titles without a leading number
+ * ("Preamble") pass through untouched; a number with no remainder ("06") keeps the
+ * basename. The full basename stays available for aria-labels.
+ */
+export function fileDisplayTitle(basename: string): string {
+	// Optional leading label ("Chapter", "Part", …) before the number.
+	const withoutLabel = basename.replace(/^\s*(?:chapter|chap|part|track|scene)\b\s*/i, '');
+	// Digits, then either a separator run or plain whitespace, then a non-empty remainder.
+	// (The separator/whitespace requirement prevents backtracking from eating the last digit.)
+	const match = withoutLabel.match(/^(\d+)(?:\s*[—–\-:.\]]+\s*|\s+)(\S.*?)\s*$/);
+	if (match && match[2].trim().length > 0) {
+		return match[2].trim();
+	}
+	return basename;
+}
+
 export function pad2(n: number): string {
 	return String(Math.max(1, Math.floor(n))).padStart(2, '0');
 }
