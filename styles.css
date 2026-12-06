@@ -570,7 +570,7 @@
     border: 1px solid var(--cfn-border, var(--background-modifier-border));
     border-radius: 999px;
     font-family: var(--cfn-mono, var(--font-monospace));
-    font-size: 12px;
+    font-size: 12.5px;
     color: var(--cfn-muted, var(--text-muted));
     background: transparent;
     cursor: pointer;
@@ -595,7 +595,7 @@
 
 .view-content[data-cfn-group] .nav-title {
     font-family: var(--cfn-mono, var(--font-monospace));
-    font-size: 12px;
+    font-size: 12.5px;
     color: var(--cfn-muted, var(--text-muted));
     min-width: 0;
     padding: 0;
@@ -665,8 +665,12 @@
     display: flex;
 }
 
+/* The current row's inline outline must stack BELOW the row. Variant scopes set
+ * `display: flex` on .file-container at (0,4,1)–(0,5,1) specificity (body.theme-X
+ * variants), which beats this (0,4,0) rule and squeezes the outline headings
+ * beside the row into wrapped slivers. The current container always stacks. */
 .view-content[data-cfn-group] .file-container.current {
-    display: block;
+    display: block !important;
     height: auto;
 }
 
@@ -835,10 +839,10 @@
     box-shadow: none;
     color: var(--text-muted);
     font-family: var(--cfn-mono, var(--font-monospace));
-    font-size: 11px;
+    font-size: 12.5px;
     letter-spacing: 0.06em;
     padding: 3px 14px;
-    min-height: 30px;
+    min-height: 32px;
     cursor: pointer;
     transition: color 0.1s ease, border-color 0.1s ease, background-color 0.1s ease;
 }
@@ -1477,7 +1481,7 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     min-height: 28px;
     margin-top: 2px;
     padding-left: 24px;
-    font-size: 12.5px;
+    font-size: 13px;
     color: var(--text-on-accent);
 }
 
@@ -1567,7 +1571,7 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     align-items: center;
     min-height: 28px;
     margin-top: 2px;
-    font-size: 12.5px;
+    font-size: 13px;
     color: var(--text-muted);
     padding-left: 26px;
 }
@@ -1778,7 +1782,7 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     display: flex;
     align-items: center;
     min-height: 28px;
-    font-size: 12.5px;
+    font-size: 13px;
     color: var(--text-muted);
     padding-left: 40px;
 }
@@ -2056,7 +2060,7 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     display: flex;
     align-items: center;
     min-height: 28px;
-    font-size: 12.5px;
+    font-size: 13px;
     color: var(--text-muted);
     padding-left: 40px;
 }
@@ -2178,12 +2182,14 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     transform: translateX(-50%);
     width: 2px;
     height: 8px;
-    top: 5.5px;
+    top: 4.5px;
     border-radius: 1px;
     background: var(--text-faint);
     cursor: pointer;
-    /* fatter click target: the padding paints no background (content-box clip) */
-    padding: 10px 3px;
+    /* fatter click target: padding paints no background (content-box clip). 11px
+     * vertical padding gives a 30px hit height; top compensates so the painted
+     * bar stays at the same position as with the old 10px padding. */
+    padding: 11px 3px;
     box-sizing: content-box;
     background-clip: content-box;
     min-height: 0;
@@ -2201,7 +2207,7 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
 /* level-1 headings get the taller tick */
 .view-content[data-cfn-group="position"][data-cfn-variant="reading-player"] .scrub-track .heading-level-1 {
     height: 12px;
-    top: 3.5px;
+    top: 2.5px;
 }
 
 .view-content[data-cfn-group="position"][data-cfn-variant="reading-player"] .scrub-track .basic-heading.cf-current::after {
@@ -2219,10 +2225,10 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
 .view-content[data-cfn-group="position"][data-cfn-variant="reading-player"] .scrub-track .basic-heading.cf-current .heading-text {
     display: block;
     position: absolute;
-    top: 10px;
+    top: 11px;
     left: 50%;
     transform: translateX(-55%);
-    font-size: 12px;
+    font-size: 12.5px;
     line-height: 1;
     white-space: nowrap;
     color: var(--text-accent);
@@ -2232,7 +2238,7 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
 /* Edge clamping: rightmost active tick grows its label leftward and lifts it above
  * the track (keeps it off the right-anchored "n/m" readout); leftmost grows rightward. */
 .view-content[data-cfn-group="position"][data-cfn-variant="reading-player"] .scrub-track .basic-heading.cf-current[data-tick-edge="right"] .heading-text {
-    top: -14px;
+    top: -13px;
     left: auto;
     right: 1px;
     transform: none;
@@ -2337,6 +2343,14 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     border-radius: 1px;
     background: color-mix(in srgb, var(--text-faint) 55%, transparent);
     cursor: pointer;
+    /* invisible hit-pad: 10px wide, ≥30px tall click area per bar; the negative
+     * margins give the padding back to layout so the bar spacing is unchanged,
+     * and the content-box clip keeps the painted bar 2px. Adjacent bars overlap
+     * pads slightly — expected for a dense scrubber (same as the ticks above). */
+    padding: 12px 4px;
+    margin: -12px -4px;
+    box-sizing: content-box;
+    background-clip: content-box;
 }
 
 .view-content[data-cfn-group="position"][data-cfn-variant="scrub-reader"] .wave-strip i.p {
