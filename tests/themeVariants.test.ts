@@ -12,6 +12,8 @@ import {
 	waveNeedlePct,
 	wordBarWidth,
 	THEME_GROUPS,
+	THEME_GROUP_CYCLE_ORDER,
+	THEME_GROUP_LABELS,
 	WORD_COUNT_VARIANTS,
 } from '../themeVariants.ts';
 
@@ -19,6 +21,12 @@ describe('resolveThemeVariant', () => {
 	it('clamps a persisted index instead of wrapping', () => {
 		assert.deepStrictEqual(resolveThemeVariant('numeral', 7, true), { variant: 'flat-deck', index: 1, count: 2 });
 		assert.deepStrictEqual(resolveThemeVariant('status', -3, true), { variant: 'departure-board', index: 0, count: 2 });
+	});
+
+	it('treats classic as a single non-cycling variant', () => {
+		assert.strictEqual(THEME_GROUPS.classic.cycleEnabled, false);
+		assert.deepStrictEqual(resolveThemeVariant('classic', 0, true), { variant: 'classic', index: 0, count: 1 });
+		assert.deepStrictEqual(resolveThemeVariant('classic', 9, false), { variant: 'classic', index: 0, count: 1 });
 	});
 
 	it('resolves the group-1 mode pair and never cycles', () => {
@@ -38,6 +46,17 @@ describe('resolveThemeVariant', () => {
 			assert.strictEqual(THEME_GROUPS[group].cycleEnabled, true);
 		}
 	});
+
+	it('cycles groups classic-first with a stable wrap', () => {
+		const order = THEME_GROUP_CYCLE_ORDER;
+		assert.strictEqual(order[0], 'classic');
+		assert.strictEqual(order[1], 'typographic');
+		assert.strictEqual(order[order.length - 1], 'identity');
+		assert.strictEqual(order[(order.indexOf('typographic') + 1) % order.length], 'numeral');
+		assert.strictEqual(order[(order.indexOf('identity') + 1) % order.length], 'classic');
+		assert.ok(order.every((group) => Object.prototype.hasOwnProperty.call(THEME_GROUPS, group)));
+		assert.ok(THEME_GROUP_LABELS.some(([value, label]) => value === 'classic' && label.includes('Classic')));
+	});
 });
 
 describe('word-count gating', () => {
@@ -45,7 +64,7 @@ describe('word-count gating', () => {
 		for (const variant of ['word-bars', 'flat-deck', 're-hud', 'scrub-reader', 'reading-player']) {
 			assert.ok(WORD_COUNT_VARIANTS.has(variant as any), variant);
 		}
-		for (const variant of ['leader-dots', 'book-plates', 'departure-board', 'tracklist', 'ink-vermilion', 'edge-tabs', 'swiss-index']) {
+		for (const variant of ['classic', 'leader-dots', 'book-plates', 'departure-board', 'tracklist', 'ink-vermilion', 'edge-tabs', 'swiss-index']) {
 			assert.ok(!WORD_COUNT_VARIANTS.has(variant as any), variant);
 		}
 	});

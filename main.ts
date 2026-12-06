@@ -34,6 +34,7 @@ import {
 	resolveThemeVariant,
 	wordBarWidth,
 	THEME_GROUPS,
+	THEME_GROUP_CYCLE_ORDER,
 	THEME_GROUP_LABELS,
 	WORD_COUNT_VARIANTS,
 	type CfnHeadingMarker,
@@ -481,30 +482,55 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		content.dataset.cfnVariant = resolved.variant;
 		content.dataset.cfnMarker = settings.headingMarker;
 		content.dataset.cfnWords = settings.showWordCounts && WORD_COUNT_VARIANTS.has(resolved.variant) ? 'on' : 'off';
-		this.ensureCyclePill();
 	}
 
-	/** Cycle pill in the folder-view-header row. Hidden for group 1 and single-variant modes. */
-	ensureCyclePill(): void {
-		const existing = this.contentEl.querySelector<HTMLElement>('.cfn-cycle-pill');
-		if (!this.cycleEnabled) {
-			if (existing) existing.remove();
-			return;
-		}
-		const header = this.contentEl.querySelector<HTMLElement>('.folder-view-header');
-		if (!header) return;
-		let pill = existing;
-		if (!pill) {
-			pill = header.createEl('button', { cls: 'cfn-cycle-pill' });
-			pill.setAttribute('aria-label', 'Cycle theme variant');
-			pill.setAttribute('type', 'button');
-			pill.addEventListener('click', (event) => {
+	/** Current group label for the control bar / titles. */
+	private themeGroupLabel(): string {
+		return THEME_GROUP_LABELS.find(([value]) => value === this.plugin.settings.themeGroup)?.[1]
+			?? this.plugin.settings.themeGroup;
+	}
+
+	/** Bottom control bar: "⟳ Style n/m" (within group) + "Theme: <group>" (cycles groups). */
+	ensureControlBar(): void {
+		if (this.disposed || !this.contentEl.isConnected) return;
+		this.contentEl.querySelector<HTMLElement>('.cfn-control-bar')?.remove();
+		const bar = this.contentEl.createDiv({ cls: 'cfn-control-bar' });
+
+		if (this.cycleEnabled) {
+			const styleBtn = bar.createEl('button', { cls: 'cfn-control-pill' });
+			styleBtn.setAttribute('type', 'button');
+			styleBtn.setText(`⟳ Style ${this.variantIndexInGroup + 1}/${this.variantCount}`);
+			styleBtn.title = 'Cycle style variant within this theme group';
+			styleBtn.addEventListener('click', (event) => {
 				event.preventDefault();
 				void this.cycleVariant();
 			});
 		}
-		pill.setText(`⟳ ${this.variantIndexInGroup + 1}/${this.variantCount}`);
-		pill.title = 'Cycle variant within this group';
+
+		const groupBtn = bar.createEl('button', { cls: 'cfn-control-pill cfn-control-group' });
+		groupBtn.setAttribute('type', 'button');
+		groupBtn.setText(`Theme: ${this.themeGroupLabel()}`);
+		groupBtn.title = `Switch theme group (next: ${this.nextThemeGroupLabel()})`;
+		groupBtn.addEventListener('click', (event) => {
+			event.preventDefault();
+			void this.cycleThemeGroup();
+		});
+	}
+
+	private nextThemeGroupLabel(): string {
+		const order = THEME_GROUP_CYCLE_ORDER;
+		const next = order[(order.indexOf(this.plugin.settings.themeGroup) + 1) % order.length];
+		return THEME_GROUP_LABELS.find(([value]) => value === next)?.[1] ?? next;
+	}
+
+	private async cycleThemeGroup(): Promise<void> {
+		const settings = this.plugin.settings;
+		const order = THEME_GROUP_CYCLE_ORDER;
+		const next = order[(order.indexOf(settings.themeGroup) + 1) % order.length];
+		settings.themeGroup = next;
+		settings.themeVariantIndex = 0;
+		await this.plugin.saveSettings();
+		await this.plugin.refreshView();
 	}
 
 	private async cycleVariant(): Promise<void> {
@@ -1203,6 +1229,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				text: 'The root folder cannot be shown to prevent performance issues with large vaults.',
 				cls: 'empty-state-subtext'
 			});
+			this.ensureControlBar();
 			return;
 		}
 
@@ -1223,6 +1250,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		// Null check: folder may not exist if deleted or path is invalid
 		if (!folder || !(folder instanceof TFolder)) {
 			this.showEmptyState(container, activeFile, currentFilePath, []);
+			this.ensureControlBar();
 			return;
 		}
 
@@ -1241,12 +1269,14 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				files = this.applyFilters(folder.children.filter((file: any) => file instanceof TFile) as TFile[], parentFolderPath, true);
 			} else if (activeFile) {
 				this.showBacklinksState(container, activeFile, currentFilePath);
+				this.ensureControlBar();
 				return;
 			}
 		}
 
 		if (files.length === 0) {
 			this.showEmptyState(container, activeFile, currentFilePath, files);
+			this.ensureControlBar();
 			return;
 		}
 
@@ -1483,6 +1513,8 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			(!this.plugin.settings.biggerTextMobileOnly || Platform.isMobile);
 		container.classList.toggle('bigger-text', shouldApplyBiggerText);
 
+		// Bottom control bar (style + group cycling) closes the panel.
+		this.ensureControlBar();
 	}
 
 	// Helper function to create file links.
@@ -1493,7 +1525,8 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 		// Strip the leading chapter number so the row doesn't repeat the .file-number column.
 		// ("Chapter 06 — The Salt Road" → "The Salt Road", "06 - Northward" → "Northward")
-		const bareTitle = fileDisplayTitle(file.basename);
+		// The classic group keeps the full basename — it restores the pre-feature look verbatim.
+		const bareTitle = this.activeVariant === 'classic' ? file.basename : fileDisplayTitle(file.basename);
 
 		// Use cached title case to avoid repeated regex operations
 		let titleText = bareTitle;
@@ -1935,7 +1968,7 @@ class CurrentFolderNotesDisplaySettingTab extends PluginSettingTab {
 
 		new Setting(displayEl)
 			.setName('Theme group')
-			.setDesc('Pick a family of looks for the panel. Variants cycle inside the group with the ⟳ button on the panel; Typographic auto-switches between dark and light instead of cycling.')
+			.setDesc('Pick a family of looks for the panel. The footer bar at the bottom of the panel cycles groups ("Theme: …") and, for multi-variant groups, styles ("⟳ Style n/m"); Typographic auto-switches dark/light instead of cycling.')
 			.addDropdown(dropdown => {
 				for (const [value, label] of THEME_GROUP_LABELS) {
 					dropdown.addOption(value, label);

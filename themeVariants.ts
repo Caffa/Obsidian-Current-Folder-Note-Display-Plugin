@@ -1,9 +1,10 @@
 // Grouped theme system — pure logic only (no Obsidian imports) so it stays unit-testable.
 // Design source of truth: cfn-designs/index10.html + MOCKUPS.md "Round 10".
 
-export type CfnThemeGroup = 'typographic' | 'numeral' | 'status' | 'position' | 'identity';
+export type CfnThemeGroup = 'classic' | 'typographic' | 'numeral' | 'status' | 'position' | 'identity';
 
 export type CfnVariantName =
+	| 'classic'                                                // group 0 (restored pre-feature look)
 	| 'word-bars' | 'leader-dots'                              // group 1 (auto light/dark)
 	| 'book-plates' | 'flat-deck'                              // group 2 · Numeral Hero
 	| 'departure-board' | 're-hud'                             // group 3 · Status
@@ -13,7 +14,7 @@ export type CfnVariantName =
 export type CfnHeadingMarker = 'underline' | 'scribble';
 
 export interface CfnGroupDef {
-	/** Whether the ⟳ cycle pill is shown for this group. */
+	/** Whether the "⟳ Style n/m" button is shown for this group. */
 	cycleEnabled: boolean;
 	/** Variant lists per vault mode. Mode-independent groups intentionally duplicate the list. */
 	dark: CfnVariantName[];
@@ -21,6 +22,7 @@ export interface CfnGroupDef {
 }
 
 export const THEME_GROUPS: Record<CfnThemeGroup, CfnGroupDef> = {
+	classic: { cycleEnabled: false, dark: ['classic'], light: ['classic'] },
 	typographic: { cycleEnabled: false, dark: ['word-bars'], light: ['leader-dots'] },
 	numeral: { cycleEnabled: true, dark: ['book-plates', 'flat-deck'], light: ['book-plates', 'flat-deck'] },
 	status: { cycleEnabled: true, dark: ['departure-board', 're-hud'], light: ['departure-board', 're-hud'] },
@@ -28,8 +30,14 @@ export const THEME_GROUPS: Record<CfnThemeGroup, CfnGroupDef> = {
 	identity: { cycleEnabled: true, dark: ['tracklist', 'ink-vermilion', 'edge-tabs'], light: ['swiss-index'] },
 };
 
-/** Dropdown order: [value, label] */
+/** Control-bar group cycle order: classic FIRST so it is one click from typographic. */
+export const THEME_GROUP_CYCLE_ORDER: CfnThemeGroup[] = [
+	'classic', 'typographic', 'numeral', 'status', 'position', 'identity',
+];
+
+/** Dropdown order: [value, label] — classic first to match the cycle order. */
 export const THEME_GROUP_LABELS: Array<[CfnThemeGroup, string]> = [
+	['classic', 'Classic (original design)'],
 	['typographic', 'Typographic (auto light/dark)'],
 	['numeral', 'Numeral Hero'],
 	['status', 'Status'],
