@@ -22,12 +22,20 @@ discord_channel: https://discord.com/channels/1486966847810043924/15181847635994
 ## Where it stands
 
 - Obsidian plugin ("Current Folder Notes Pane"): a sidebar pane listing the current folder's notes sorted by chapter number, with include/exclude filters, Title Case titles, subfolder support, backlinks fallback sections, and a live outline of headings that tracks the editor cursor.
-- The theme system now answers to a written constitution, `DESIGN.md`, which sits alongside the code as a source of truth: hybrid shape (a utility shelf doing a job + a mood shelf kept for character), one-sentence constraint per theme, a device registry, an interaction-skeleton contract, a movement lineage table, and a 5-question review checklist. The v1 fix queue in it is fully landed.
+- The theme system now answers to a written constitution, `DESIGN.md`, which sits alongside the code as a source of truth: hybrid shape (a utility shelf doing a job + a mood shelf kept for character), one-sentence constraint per theme, a device registry, an interaction-skeleton contract, a movement lineage table, and a 5-question review checklist. The v1 fix queue in it is fully landed, and §3 now declares a positional-inference state model, with §5's law 3 amended to allow declared inferences.
 - Roster: 6 numbered themes — typographic (Read: word-bars/leader-dots), a single numeral cross on book plates (Scan; the book-plates × flat-deck merge), Status as a departure-board + re-hud pair (Monitor), scrub-reader (Navigate), mood themes tracklist and ink-vermilion — plus `classic`, a frozen pre-feature snapshot exempt from the budgets, verified pixel-true via a computed-style harness. Archived: reading-player, edge-tabs, swiss-index, flat-deck (−679 lines, dead CSS/TS purged).
-- The honesty law carries: every displayed number/status is real panel data — the re-hud shows real "CHAPTER n OF m" progress instead of a fake XP bar, the departure board's READ/DUE became real word counts, unnumbered files get a real ◆ (never a padded position), the chapter heuristic is date/timestamp-guarded, and TRACK/PART labels agree with row numbers. Settings: `themeGroup` (default `typographic`), `themeVariantIndex`, `headingMarker`, `showWordCounts`.
-- Tests: 36/36 node --test; tsc and esbuild clean. Deployed to the Novel-Writing vault (data.json untouched). Open v3 follow-ups named in DESIGN.md: a real read-tracking feature behind the progress indicators, typographic-variant convergence on one language, and live visual QA of re-hud/board alignment on real novel content. styles.css remains a documented exception to the 500-line rule.
+- The honesty law carries, with read state inferred from position by declaration: every displayed number/status is real panel data — the re-hud shows real "CHAPTER n OF m" progress plus restored ✓/○ read/due glyphs (before the current chapter = read, the current = here, after = due), the departure board's READ/DUE/● HERE status column derives from the same position model, unnumbered files get a real ◆ (never a padded position), the chapter heuristic is date/timestamp-guarded, and TRACK/PART labels agree with row numbers. All of it computed in one pure helper, `readingState(index, currentIndex)`. Settings: `themeGroup` (default `typographic`), `themeVariantIndex`, `headingMarker`, `showWordCounts` (5 word-count variants; the board is not one of them).
+- Tests: 40/40 node --test; tsc and esbuild clean. Deployed to the Novel-Writing vault (data.json untouched). Open v3 follow-ups named in DESIGN.md: word-bars/leader-dots typographic convergence and live visual QA of re-hud/board alignment on real novel content. styles.css remains a documented exception to the 500-line rule.
 
 ## Log
+
+### 2026-12-08 — Read/due dots return as a declared positional inference
+
+DESIGN.md now declares a positional-inference state model (§3 status card, §5 law 3 amended to allow declared inferences): chapters are read in order, so position implies read state, and the read-tracking feature was declined. On that declared basis the ✓/○ read/due glyphs are back on the re-hud (rows and outline headings) and the departure board's READ/DUE/● HERE status column returned — word counts left the board again and WORD_COUNT_VARIANTS is back to 5 members — all computed in one pure helper, `readingState(index, currentIndex)` in themeVariants.ts. Tests grew 36→40, all green; deployed to the Novel-Writing vault (data.json untouched).
+
+Next: v3 follow-ups — word-bars/leader-dots typographic convergence and visual QA of re-hud/board alignment in Obsidian.
+
+https://discord.com/channels/1486966847810043924/1579399183905849467
 
 ### 2026-12-08 — DESIGN.md constitution; roster consolidated, dishonest indicators fixed
 
