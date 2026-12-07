@@ -1354,7 +1354,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				prevLink.createSpan({ cls: 'nav-direction', text: 'Previous' });
 				prevLink.createSpan({
 					cls: 'nav-title',
-					text: fileNumber(prevNote.basename, currentFileIndex - 1)
+					text: fileNumber(prevNote.basename)
 				});
 				prevLink.setAttribute('aria-label', `Previous: ${prevNote.basename}`);
 				prevLink.addEventListener('click', () => {
@@ -1376,7 +1376,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				nextIcon.innerHTML = `<svg viewBox="0 0 100 100" class="arrow-right" width="16" height="16"><path fill="currentColor" stroke="currentColor" d="M 40,20 L 70,50 L 40,80"></path></svg>`;
 				nextLink.createSpan({
 					cls: 'nav-title',
-					text: fileNumber(nextNote.basename, currentFileIndex + 1)
+					text: fileNumber(nextNote.basename)
 				});
 				nextLink.setAttribute('aria-label', `Next: ${nextNote.basename}`);
 				nextLink.addEventListener('click', () => {
@@ -1449,7 +1449,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 					fileContainer.dataset.outlineFile = file.path;
 				}
 
-				this.createFileLink(fileContainer, file, currentFilePath, i, wordsOn);
+				this.createFileLink(fileContainer, file, currentFilePath, wordsOn);
 
 				// Only load outlines if explicitly enabled
 				if (this.plugin.settings.includeListFileOutlines) {
@@ -1528,8 +1528,8 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 	// Helper function to create file links.
 	// Chapter links split into <span class="file-number">NN</span><span class="file-title">Title</span>;
-	// number = first digit run in the basename, else the 1-based zero-padded position in the sorted list.
-	createFileLink(container: HTMLElement, file: TFile, currentFilePath: string, position: number, wordsOn = false): void {
+	// number = first digit run in the basename, else the real ◆ symbol (DESIGN.md law 3).
+	createFileLink(container: HTMLElement, file: TFile, currentFilePath: string, wordsOn = false): void {
 		const variant = this.activeVariant;
 
 		// Strip the leading chapter number so the row doesn't repeat the .file-number column.
@@ -1555,7 +1555,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		const a = container.createEl('a');
 		// Full basename (with the chapter number) stays available to assistive tech.
 		a.setAttribute('aria-label', file.basename);
-		a.createSpan({ cls: 'file-number', text: fileNumber(file.basename, position) });
+		a.createSpan({ cls: 'file-number', text: fileNumber(file.basename) });
 		a.createSpan({ cls: 'file-title', text: titleText });
 
 		// Word-count chips where the theme uses them; resolved through the shared read queue.
@@ -1788,7 +1788,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			if (isCurrentFile) {
 				fileContainer.dataset.outlineFile = file.path;
 			}
-			this.createFileLink(fileContainer, file, currentFilePath, i, wordsOn);
+			this.createFileLink(fileContainer, file, currentFilePath, wordsOn);
 		}
 
 		if (files.length > MAX_FILES_DISPLAY) {

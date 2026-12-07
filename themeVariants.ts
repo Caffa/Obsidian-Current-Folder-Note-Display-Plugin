@@ -82,13 +82,14 @@ export const WORD_COUNT_VARIANTS: ReadonlySet<CfnVariantName> = new Set([
 ]);
 
 /**
- * Chapter number for `.file-number`: the first digit run in the basename,
- * else the 1-based zero-padded position in the sorted list.
+ * Chapter number for `.file-number`: the first digit run in the basename.
+ * Unnumbered files get the real ◆ symbol — never a padded fake position
+ * (DESIGN.md law 3). One glyph, so it renders fine in serif and mono slots.
  */
-export function fileNumber(basename: string, position: number): string {
+export function fileNumber(basename: string): string {
 	const match = basename.match(/\d+/);
 	if (match) return match[0];
-	return String(position + 1).padStart(2, '0');
+	return '◆';
 }
 
 /** count → label in 'K' format: "3.4K", sub-1k counts render bare ("937"). */

@@ -84,14 +84,14 @@ describe('word-count gating', () => {
 
 describe('fileNumber', () => {
 	it('uses the first digit run in the basename', () => {
-		assert.strictEqual(fileNumber('Chapter 06 — The Salt Road', 5), '06');
-		assert.strictEqual(fileNumber('T12 Foo', 3), '12');
-		assert.strictEqual(fileNumber('Untitled 2', 0), '2');
+		assert.strictEqual(fileNumber('Chapter 06 — The Salt Road'), '06');
+		assert.strictEqual(fileNumber('T12 Foo'), '12');
+		assert.strictEqual(fileNumber('Untitled 2'), '2');
 	});
 
-	it('falls back to the 1-based zero-padded position', () => {
-		assert.strictEqual(fileNumber('Hollow Bells', 0), '01');
-		assert.strictEqual(fileNumber('The Toll House', 6), '07');
+	it('falls back to the real ◆ symbol for unnumbered files (never a fake padded position)', () => {
+		assert.strictEqual(fileNumber('Hollow Bells'), '◆');
+		assert.strictEqual(fileNumber('About — X'), '◆');
 	});
 });
 
