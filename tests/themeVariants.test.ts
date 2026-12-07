@@ -61,12 +61,17 @@ describe('resolveThemeVariant', () => {
 
 describe('word-count gating', () => {
 	it('covers exactly the themes that display counts', () => {
-		for (const variant of ['word-bars', 'flat-deck', 're-hud', 'scrub-reader', 'reading-player']) {
+		for (const variant of ['word-bars', 'flat-deck', 're-hud', 'scrub-reader', 'reading-player', 'tracklist']) {
 			assert.ok(WORD_COUNT_VARIANTS.has(variant as any), variant);
 		}
-		for (const variant of ['classic', 'leader-dots', 'book-plates', 'departure-board', 'tracklist', 'ink-vermilion', 'edge-tabs', 'swiss-index']) {
+		for (const variant of ['classic', 'leader-dots', 'book-plates', 'departure-board', 'ink-vermilion', 'edge-tabs', 'swiss-index']) {
 			assert.ok(!WORD_COUNT_VARIANTS.has(variant as any), variant);
 		}
+	});
+
+	it('formats the right-edge tags in 3.6K style (K counts, k-words stays flat-deck-only)', () => {
+		assert.strictEqual(formatWordCount(3600, 'K'), '3.6K');
+		assert.strictEqual(formatWordCount(940, 'K'), '940');
 	});
 });
 

@@ -74,9 +74,9 @@ export function resolveThemeVariant(group: CfnThemeGroup, variantIndex: number, 
 	return { variant: list[index], index, count: list.length };
 }
 
-/** Themes whose rows show word-count chips/bars. */
+/** Themes whose rows show word-count chips/bars/tags. */
 export const WORD_COUNT_VARIANTS: ReadonlySet<CfnVariantName> = new Set([
-	'word-bars', 'flat-deck', 're-hud', 'scrub-reader', 'reading-player',
+	'word-bars', 'flat-deck', 're-hud', 'scrub-reader', 'reading-player', 'tracklist',
 ]);
 
 /**

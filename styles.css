@@ -16,7 +16,7 @@
  *
  * Variant DOM contract (main.ts): view content carries data-cfn-group, data-cfn-variant,
  * data-cfn-marker and data-cfn-words; rows use .file-number / .file-title spans plus
- * .file-tag / .file-wordcount / .file-meta(.word-bar + .file-count) where the theme uses
+ * .file-wordcount / .file-meta(.word-bar + .file-count) where the theme uses
  * them. The footer .cfn-control-bar carries the style/group cycling buttons.
  * NOTE: this file intentionally exceeds the 500-line rule — Obsidian requires a single styles.css.
  */
@@ -775,13 +775,6 @@
     font-family: var(--cfn-mono, var(--font-monospace));
     font-size: 10px;
     color: var(--text-faint);
-}
-
-.view-content[data-cfn-group] .file-tag {
-    font-family: var(--cfn-mono, var(--font-monospace));
-    font-size: 11px;
-    color: var(--cfn-muted, var(--text-muted));
-    letter-spacing: 0.05em;
 }
 
 .view-content[data-cfn-group] .section-separator {
@@ -2188,8 +2181,11 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     cursor: pointer;
     /* fatter click target: padding paints no background (content-box clip). 11px
      * vertical padding gives a 30px hit height; top compensates so the painted
-     * bar stays at the same position as with the old 10px padding. */
-    padding: 11px 3px;
+     * bar stays at the same position as with the old 10px padding. Horizontal pad
+     * is 4px — at most the tick pitch minus 1px for dense outlines (up to 100
+     * headings on a ~430px track sit ~4px apart; the old 8px pads underlapped
+     * neighbors, so a click could land on the wrong tick). */
+    padding: 11px 1px;
     box-sizing: content-box;
     background-clip: content-box;
     min-height: 0;
@@ -2291,6 +2287,10 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     font-size: 11px;
 }
 
+.view-content[data-cfn-group="position"][data-cfn-variant="reading-player"] .file-container.current .file-wordcount {
+    color: var(--text-accent);
+}
+
 .view-content[data-cfn-group="position"][data-cfn-variant="reading-player"] .file-container.current .folder-notes-style::before {
     content: "";
     flex: none;
@@ -2343,29 +2343,33 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     border-radius: 1px;
     background: color-mix(in srgb, var(--text-faint) 55%, transparent);
     cursor: pointer;
-    /* invisible hit-pad: 10px wide, ≥30px tall click area per bar; the negative
-     * margins give the padding back to layout so the bar spacing is unchanged,
-     * and the content-box clip keeps the painted bar 2px. Adjacent bars overlap
-     * pads slightly — expected for a dense scrubber (same as the ticks above). */
-    padding: 12px 4px;
-    margin: -12px -4px;
+    /* invisible hit-pad: 4px wide — at most the bar pitch minus 1px on realistic panel
+     * widths (47 bars on a ~230px strip sit ~5px apart, so the old 10px pads underlapped
+     * two neighbors and clicks landed on the wrong bar) — while the 12px vertical padding
+     * keeps the ~68px tall click area. The negative margins give the padding back to
+     * layout so the bar spacing is unchanged, and the content-box clip keeps the painted
+     * bar 2px. */
+    padding: 12px 1px;
+    margin: -12px -1px;
     box-sizing: content-box;
     background-clip: content-box;
 }
 
-.view-content[data-cfn-group="position"][data-cfn-variant="scrub-reader"] .wave-strip i.p {
-    background: var(--interactive-accent);
-    opacity: 0.8;
+.view-content[data-cfn-group="position"][data-cfn-variant="scrub-reader"] .wave-strip i.is-active {
+    background-color: var(--interactive-accent);
 }
 
-/* Hover affordance on the waveform bars (played bars brighten instead of recoloring) */
+/* Hover affordance on the waveform bars: brightens ONLY the hovered bar. Must be
+ * background-color (not the background shorthand) — the shorthand resets
+ * background-clip to border-box and painted the whole 4px hit-pad on hover.
+ * The active bar stays accent even under hover (rules ordered after :hover). */
 .view-content[data-cfn-group="position"][data-cfn-variant="scrub-reader"] .wave-strip i:hover {
-    background: var(--text-muted);
+    background-color: var(--text-muted);
 }
 
-.view-content[data-cfn-group="position"][data-cfn-variant="scrub-reader"] .wave-strip i.p:hover {
-    background: var(--interactive-accent);
-    opacity: 1;
+.view-content[data-cfn-group="position"][data-cfn-variant="scrub-reader"] .wave-strip i.is-active,
+.view-content[data-cfn-group="position"][data-cfn-variant="scrub-reader"] .wave-strip i.is-active:hover {
+    background-color: var(--interactive-accent);
 }
 
 /* needle: vertical line + triangle handle */
@@ -2587,7 +2591,7 @@ body.theme-dark .view-content[data-cfn-group="identity"][data-cfn-variant="track
     opacity: 0.85;
 }
 
-body.theme-dark .view-content[data-cfn-group="identity"][data-cfn-variant="tracklist"] .file-tag {
+body.theme-dark .view-content[data-cfn-group="identity"][data-cfn-variant="tracklist"] .file-wordcount {
     grid-column: 3;
     align-self: center;
     justify-self: end;
@@ -2595,17 +2599,19 @@ body.theme-dark .view-content[data-cfn-group="identity"][data-cfn-variant="track
     font-size: 11px;
 }
 
-/* eq-bars "now playing" on the current row replaces the tag */
-body.theme-dark .view-content[data-cfn-group="identity"][data-cfn-variant="tracklist"] .file-container.current .file-tag {
-    display: none;
+/* current row: the count turns accent like the other word-count themes (scrub-reader,
+ * re-hud), with the eq-bars "now playing" animation riding ahead of it */
+body.theme-dark .view-content[data-cfn-group="identity"][data-cfn-variant="tracklist"] .file-container.current .file-wordcount {
+    color: var(--text-accent);
 }
 
-body.theme-dark .view-content[data-cfn-group="identity"][data-cfn-variant="tracklist"] .file-container.current .folder-notes-style::after {
-    grid-column: 3;
+body.theme-dark .view-content[data-cfn-group="identity"][data-cfn-variant="tracklist"] .file-container.current .file-wordcount::before {
     content: "";
-    justify-self: end;
+    display: inline-block;
     width: 14px;
     height: 8px;
+    margin-right: 6px;
+    vertical-align: middle;
     background-image: linear-gradient(var(--interactive-accent), var(--interactive-accent)), linear-gradient(var(--interactive-accent), var(--interactive-accent)), linear-gradient(var(--interactive-accent), var(--interactive-accent)), linear-gradient(var(--interactive-accent), var(--interactive-accent)), linear-gradient(var(--interactive-accent), var(--interactive-accent));
     background-size: 2px 3px, 2px 6px, 2px 4px, 2px 5px, 2px 3px;
     background-repeat: no-repeat;

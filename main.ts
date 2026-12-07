@@ -92,6 +92,9 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 	private headingCore: any = null;
 	private headingCoreIsOwner = false;
 	private headingCoreUpdatedListener: (() => void) | null = null;
+	/** Path of the file the last 'file-open' event opened — in-panel jumps re-open the
+	 * same note and must not trigger a full panel rebuild (the wave strip would flash). */
+	private lastOpenedPath: string | null = null;
 	outlineViews = new Set<CurrentFolderNotesDisplayView>();
 
 	registerOutlineView(view: CurrentFolderNotesDisplayView): void { this.outlineViews.add(view); }
@@ -179,7 +182,15 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 		}, 300, false);
 
 		// Use debounced refresh for all file events
-		this.registerEvent(this.app.workspace.on('file-open', debouncedRefresh));
+		this.registerEvent(this.app.workspace.on('file-open', (file) => {
+			// In-panel jumps (outline rows, scrubber ticks, wave bars) re-open the note that
+			// is already active. Rebuilding the whole panel for those made the scrub-reader
+			// wave strip flash placeholder→real bars on every click; the cursor indicator
+			// handles the position move without a rebuild.
+			if (file && file.path === this.lastOpenedPath) return;
+			this.lastOpenedPath = file?.path ?? null;
+			debouncedRefresh();
+		}));
 		this.registerEvent(this.app.vault.on('delete', debouncedRefresh));
 		this.registerEvent(this.app.vault.on('create', debouncedRefresh));
 		this.registerEvent(this.app.vault.on('rename', debouncedRefresh));
@@ -927,6 +938,10 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 	private buildScrubReaderFrame(section: HTMLElement): void {
 		const waveStrip = section.createEl('div', { cls: 'wave-strip' });
+		// The bars are decorative <i>s; assistive tech reads the strip's caption instead
+		// (individual bars carry no focus ring or role on purpose).
+		const caption = section.querySelector<HTMLElement>('.folder-section-header')?.textContent?.trim();
+		if (caption) waveStrip.setAttribute('aria-label', caption);
 		const posRow = section.createEl('div', { cls: 'pos-row' });
 		// Placeholder: even-height bars until the queued content read derives real section lengths.
 		this.renderWaveBars(waveStrip, computeWaveBars([]), null);
@@ -948,7 +963,12 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		this.applyWaveState(waveStrip, null);
 	}
 
-	/** Needle position + read/unread bar coloring for the waveform. */
+	/**
+	 * Needle position + the single active bar for the waveform. Only ONE bar is lit — the
+	 * first bar of the active section (it sits at the needle) — so a click or cursor move
+	 * changes exactly one bar plus the needle. The old read/unread sweep re-colored every
+	 * bar up to the active section, which read as the whole strip flashing side-to-side.
+	 */
 	private applyWaveState(waveStrip: HTMLElement, activeIndex: number | null): void {
 		const layout = this.waveLayout;
 		if (!layout) return;
@@ -956,11 +976,11 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			? waveNeedlePct(layout.sections, activeIndex)
 			: 50;
 		waveStrip.style.setProperty('--cfn-needle', `${needle}%`);
+		waveStrip.querySelector<HTMLElement>('i.is-active')?.classList.remove('is-active');
+		if (activeIndex === null) return;
 		const bars = Array.from(waveStrip.querySelectorAll<HTMLElement>('i'));
-		const active = activeIndex ?? -1;
-		for (let i = 0; i < bars.length; i++) {
-			bars[i].classList.toggle('p', layout.barSection[i] <= active);
-		}
+		const activeBar = bars.find((_, i) => layout.barSection[i] === activeIndex);
+		if (activeBar) activeBar.classList.add('is-active');
 	}
 
 	/** Waveform bars are derived from heading section lengths via a queued content read. */
@@ -1063,13 +1083,6 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				if (colophon) {
 					const scene = activeIndex !== null ? pad2(activeIndex + 1) : '01';
 					colophon.setText(`PART ${toRoman(Math.max(1, this.currentFilePosition + 1))} · SCENE ${scene}`);
-				}
-				break;
-			}
-			case 'tracklist': {
-				const tag = this.contentEl.querySelector<HTMLElement>('.file-container.current .file-tag');
-				if (tag && total > 0) {
-					tag.setText(activeIndex !== null ? `${activeIndex + 1}/${total}` : `${total}`);
 				}
 				break;
 			}
@@ -1549,14 +1562,9 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		a.createSpan({ cls: 'file-number', text: fileNumber(file.basename, position) });
 		a.createSpan({ cls: 'file-title', text: titleText });
 
-		if (variant === 'tracklist') {
-			// Tracklist position tag: the note's heading count; the current row shows the cursor
-			// position ("3/5") once the indicator knows it.
-			const totalHeadings = this.app.metadataCache.getFileCache(file)?.headings?.length ?? 0;
-			a.createSpan({ cls: 'file-tag', text: totalHeadings > 0 ? `${totalHeadings}` : '–' });
-		}
-
 		// Word-count chips where the theme uses them; resolved through the shared read queue.
+		// (Tracklist rows used to carry a heading-count .file-tag here — swapped to word counts,
+		// so every WORD_COUNT_VARIANTS theme flows through the shared chip path below.)
 		let textEl: HTMLElement | null = null;
 		let barEl: HTMLElement | null = null;
 		if (wordsOn) {
