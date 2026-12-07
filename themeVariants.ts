@@ -78,7 +78,7 @@ export function resolveThemeVariant(group: CfnThemeGroup, variantIndex: number, 
 
 /** Themes whose rows show word-count chips/bars/tags. */
 export const WORD_COUNT_VARIANTS: ReadonlySet<CfnVariantName> = new Set([
-	'word-bars', 'book-plates', 're-hud', 'scrub-reader', 'reading-player', 'tracklist', 'swiss-index',
+	'word-bars', 'book-plates', 'departure-board', 're-hud', 'scrub-reader', 'reading-player', 'tracklist', 'swiss-index',
 ]);
 
 /**

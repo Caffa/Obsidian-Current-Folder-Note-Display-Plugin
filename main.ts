@@ -1440,9 +1440,8 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			for (let i = startIdx; i < endIdx; i++) {
 				const file = displayedFiles[i];
 				const isCurrentFile = file.path === currentFilePath;
-				const positionState = isCurrentFile ? 'current' : this.statusClassFor(i, currentFileIndex);
 				const fileContainer = listContainer.createDiv({
-					cls: `file-container ${positionState}`.trim()
+					cls: isCurrentFile ? 'file-container current' : 'file-container'
 				});
 
 				// Inline outlines under the current row are marker targets for the cursor indicator.
@@ -1614,12 +1613,6 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		});
 	}
 
-	// Position-based status class for the departure board / HUD read states ("harmless elsewhere").
-	private statusClassFor(position: number, currentIndex: number): string {
-		if (currentIndex < 0) return 'is-due';
-		return position < currentIndex ? 'is-read' : 'is-due';
-	}
-
 	// Rescale the word-bars so the longest chapter always spans the largest bar width.
 	private applyWordBarEntries(): void {
 		const entries = this.wordCountEntries.filter((entry) => entry.barEl !== null && entry.count > 0);
@@ -1781,7 +1774,6 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 		const MAX_FILES_DISPLAY = this.plugin.settings.maxFilesDisplay; // Use the setting value
 		const displayedFiles = files.slice(0, MAX_FILES_DISPLAY);
-		const currentIndex = files.findIndex((file) => file.path === currentFilePath);
 		const wordsOn = this.plugin.settings.showWordCounts && WORD_COUNT_VARIANTS.has(this.activeVariant);
 
 		for (let i = 0; i < displayedFiles.length; i++) {
@@ -1790,9 +1782,8 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				return false;
 			}
 			const isCurrentFile = file.path === currentFilePath;
-			const positionState = isCurrentFile ? 'current' : this.statusClassFor(i, currentIndex);
 			const fileContainer = listContainer.createDiv({
-				cls: `file-container ${positionState}`.trim()
+				cls: isCurrentFile ? 'file-container current' : 'file-container'
 			});
 			if (isCurrentFile) {
 				fileContainer.dataset.outlineFile = file.path;

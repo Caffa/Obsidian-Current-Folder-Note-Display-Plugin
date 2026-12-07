@@ -1607,7 +1607,8 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     align-items: center;
     min-height: 28px;
     font-size: 13px;
-    color: var(--text-faint);
+    /* one step up from the old near-faint tone (DESIGN.md §8.4) */
+    color: var(--text-muted);
 }
 
 .view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .heading-level-2 {
@@ -1666,23 +1667,17 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     overflow-wrap: anywhere;
 }
 
-/* Status column driven by the position classes, no JS content needed */
-.view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .folder-notes-style::after {
+/* Third column: real 'K' word counts. The old READ/DUE strings encoded list
+ * position, not real reads — a lie per DESIGN.md law 3 — and are cut. The
+ * current row keeps ● HERE (real position) in the column instead; count and
+ * HERE don't fit the 52px column together, and position is the board's job. */
+.view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .file-wordcount {
     grid-column: 3;
+    justify-self: end;
     font-family: var(--cfn-mono, var(--font-monospace));
     font-size: 11px;
     letter-spacing: 0.08em;
     color: var(--text-faint);
-    text-align: right;
-    justify-self: end;
-}
-
-.view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .file-container.is-read .folder-notes-style::after {
-    content: "READ";
-}
-
-.view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .file-container.is-due .folder-notes-style::after {
-    content: "DUE";
 }
 
 .view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .file-container.current .folder-notes-style {
@@ -1692,8 +1687,17 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
 
 .view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .file-container.current .folder-notes-style::after {
     content: "\25CF HERE";
+    grid-column: 3;
     color: var(--text-accent);
     font-weight: 600;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-align: right;
+    justify-self: end;
+}
+
+.view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .file-container.current .file-wordcount {
+    display: none;
 }
 
 .view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .file-container.current .folder-notes-style::before {
