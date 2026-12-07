@@ -1818,11 +1818,14 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     color: color-mix(in srgb, var(--text-accent) 75%, transparent);
 }
 
-.view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .xp {
+/* HUD progress bar: CHAPTER n OF m. Fill = current chapter position within the
+ * folder list (real ordering data) — the old "N OF M READ" tally was fake
+ * read-tracking and is cut (DESIGN.md §8.6). Bar geometry unchanged. */
+.view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .hud-progress {
     margin-top: 10px;
 }
 
-.view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .xp-track {
+.view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .hud-progress-track {
     position: relative;
     height: 4px;
     border-radius: 2px;
@@ -1830,19 +1833,19 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     overflow: hidden;
 }
 
-.view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .xp-track::before {
+.view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .hud-progress-track::before {
     content: "";
     position: absolute;
     left: 0;
     top: 0;
     bottom: 0;
-    width: var(--cfn-xp-fill, 0%);
+    width: var(--cfn-progress-fill, 0%);
     border-radius: 2px;
     background: var(--interactive-accent);
     transition: width 0.3s ease;
 }
 
-.view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .xp-caption {
+.view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .hud-progress-caption {
     margin-top: 5px;
     text-align: right;
     font-family: var(--cfn-mono, var(--font-monospace));
@@ -1867,22 +1870,8 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     padding-left: 28px;
 }
 
-.view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .outline-section .basic-heading.is-read::before {
-    content: "\2713";
-    margin-right: 7px;
-    color: var(--text-faint);
-    font-size: 12px;
-    flex: none;
-}
-
-.view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .outline-section .basic-heading.is-due::before {
-    content: "\25CB";
-    margin-right: 8px;
-    color: var(--text-faint);
-    font-size: 11px;
-    flex: none;
-}
-
+/* Outline position ticks: only the ► (cf-current) remains — the ✓ read / ○ due
+ * glyphs encoded list position, not real reads, and were cut (DESIGN.md §8.6). */
 .view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .outline-section .basic-heading.cf-current::before {
     content: "\25BA";
     margin-right: 6px;
@@ -1915,37 +1904,25 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     width: 100%;
 }
 
-/* ✓ badge / halo dot / hollow circle, driven by position classes */
-.view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .file-container.is-read .folder-notes-style::before {
-    content: "\2713";
-    display: flex;
-    align-items: center;
-    justify-content: center;
+/* Indicator column + number column, kept separate (DESIGN.md §8.3): every row
+ * reserves the leading 24px slot so the mono chapter numbers align down the
+ * list. The old ✓/○ read/due glyphs were derived from list position, not real
+ * reads, and are cut (§8.6 honesty law). Only the current row fills the slot —
+ * the halo dot is real position data. */
+.view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .folder-notes-style::before {
+    content: "";
     flex: none;
     width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background: color-mix(in srgb, var(--interactive-accent) 20%, transparent);
-    color: var(--text-accent);
-    font-size: 10px;
+    margin-right: 6px;
 }
 
 .view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .file-container.current .folder-notes-style::before {
-    content: "";
     width: 12px;
     height: 12px;
+    margin: 0 6px;
     border-radius: 50%;
     background: var(--interactive-accent);
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--interactive-accent) 18%, transparent);
-}
-
-.view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .file-container.is-due .folder-notes-style::before {
-    content: "";
-    width: 18px;
-    height: 18px;
-    border: 1.5px solid var(--text-faint);
-    border-radius: 50%;
-    background: transparent;
 }
 
 .view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .file-number {
@@ -1958,7 +1935,6 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
 .view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .file-title {
     font-size: 14.5px;
     color: var(--text-muted);
-    margin-left: 8px;
     flex: 1;
     overflow-wrap: anywhere;
 }
@@ -1998,14 +1974,6 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     font-size: 13px;
     color: var(--text-muted);
     padding-left: 40px;
-}
-
-.view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .file-container.current .basic-heading.is-read::before {
-    content: "\2713";
-    margin-right: 7px;
-    color: var(--text-faint);
-    font-size: 12px;
-    flex: none;
 }
 
 .view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .file-container.current .basic-heading.cf-current::before {

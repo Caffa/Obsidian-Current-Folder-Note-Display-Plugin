@@ -1161,13 +1161,8 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				this.lastHighlightedLine = null;
 			}
 
-			if (this.activeVariant === 're-hud') {
-				// HUD outline ticks: ✓ already read / ► here / ○ still due, relative to the active heading.
-				for (let i = 0; i < headingEls.length; i++) {
-					headingEls[i].classList.toggle('is-read', activeIndex !== null && i < activeIndex);
-					headingEls[i].classList.toggle('is-due', activeIndex !== null && i > activeIndex);
-				}
-			}
+			// (re-hud's old ✓ read / ○ due outline glyphs encoded list position, not
+			// real reads, and were cut — only the ► cf-current marker remains.)
 
 			this.updateVariantDynamicUI(section, activeIndex, lineMatches.length, activeText);
 		}
@@ -1333,7 +1328,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		if (showNavigation && currentFileIndex !== -1) {
 			const navigationSection = mainContent.createDiv({ cls: 'navigation-section' });
 
-			// Re HUD keeps nav, title and XP bar inside one framed banner; other variants stack plain rows.
+			// Re HUD keeps nav, title and progress bar inside one framed banner; other variants stack plain rows.
 			let bannerHost: HTMLElement = navigationSection;
 			let hudTitleSlot: HTMLElement | null = null;
 			if (this.activeVariant === 're-hud') {
@@ -1389,14 +1384,16 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				});
 			}
 
-			// HUD frame content: title slot (filled by the outline builder) + completed-chapters bar.
+			// HUD frame content: title slot (filled by the outline builder) + chapter
+			// progress bar. Fill = current chapter position within the folder (the list
+			// order is real ordering data); the old "N OF M READ" caption counted
+			// unread chapters as read, so it is gone (DESIGN.md law 3).
 			if (this.activeVariant === 're-hud' && hudTitleSlot) {
-				const xp = bannerHost.createDiv({ cls: 'xp' });
-				const xpTrack = xp.createDiv({ cls: 'xp-track' });
-				const readCount = Math.max(0, currentFileIndex);
-				const xpFillPct = files.length > 0 ? Math.round((readCount / files.length) * 100) : 0;
-				xpTrack.style.setProperty('--cfn-xp-fill', `${xpFillPct}%`);
-				xp.createDiv({ cls: 'xp-caption', text: `${readCount} OF ${files.length} READ` });
+				const progress = bannerHost.createDiv({ cls: 'hud-progress' });
+				const progressTrack = progress.createDiv({ cls: 'hud-progress-track' });
+				const chapterPct = files.length > 0 ? Math.round(((currentFileIndex + 1) / files.length) * 100) : 0;
+				progressTrack.style.setProperty('--cfn-progress-fill', `${chapterPct}%`);
+				progress.createDiv({ cls: 'hud-progress-caption', text: `CHAPTER ${currentFileIndex + 1} OF ${files.length}` });
 			}
 
 			// YOU ARE AT strip for the departure board (current/count filled by the cursor indicator).
