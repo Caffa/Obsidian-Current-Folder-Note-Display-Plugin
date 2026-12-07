@@ -32,8 +32,8 @@ Device: the plate card. No icons, no bars, no animation.
 **3. Status** — *"Only real gauges, honest indicators."*
 Job: **Monitor**. Lineage: Teenage Engineering + diegetic UI — the panel pretends to be an instrument, and instruments must be truthful.
 Variants: `departure-board` + `re-hud` (both stay).
-Fixes owed: board outline headings less greyed; re-hud indicators and chapter numbers get separate columns (indicators stay — they are loved); READ/DUE/XP become real read-tracking data or are cut.
-Device: board furniture / HUD indicator set, respectively.
+State model (declared Dec 2026): she reads in order — every chapter before the current one is *read*, the current is *here*, later ones are *due*. Read/due glyphs are positional inferences from real position data, not fabricated state; the model lives where it's computed and in this card.
+Devices: board furniture + status column (READ/DUE/● HERE) · HUD indicator set (✓/○/►) + "CHAPTER n OF m" progress.
 
 **4. Position** — *"A map, not a list: every element encodes where you are."*
 Job: **Navigate**. Lineage: diegetic map.
@@ -62,7 +62,7 @@ A theme may redefine exactly these slots: row layout · heading treatment · num
 
 1. **Palette**: per theme, max 1 accent role + 3 grays, all derived from vault variables. No hardcoded hexes; no new rgba literals (flat-deck's shadow is grandfathered until the cross rebuild).
 2. **Device**: one decorative device per theme, single owner (registry in §3). A device wanted by two themes must be promoted into the skeleton or cut.
-3. **Honesty**: every number and status shown is real data the panel knows. Unnumbered files ("About — X") get a symbol (`·` or `◆`), never a padded fake position number.
+3. **Honesty**: every number and status shown is real data the panel knows. Unnumbered files ("About — X") get a symbol (`·` or `◆`), never a padded fake position number. Declared inferences are allowed only when the model is explicit: the status read/due glyphs derive from current position under the reading-in-order model (§3) — the position is real; the glyph states the model, and the model is documented where it's computed.
 4. **One current treatment** per theme. The headingMarker setting renders everywhere except where the theme's own current treatment already covers that exact spot.
 5. **Restraint test**: you can draw the theme from memory. If everything is highlighted, nothing is.
 
@@ -92,7 +92,7 @@ Utility themes may borrow movement *discipline* (neubrutalism's "borders are str
 7. **Consolidation** — done (`c8a2796`, −679 lines): archives enforced, moods mode-independent, dead CSS/TS purged, settings copy derived from `WORD_COUNT_VARIANTS`.
 8. **Ink-vermilion** — resolved: keep.
 
-**Open follow-ups (v3 candidates):** real read-tracking feature · word-bars/leader-dots convergence on one typographic language (per §3 mode rule) · visual QA of re-hud column alignment and board grid on real novel content (only her eyes can judge).
+**Open follow-ups (v3 candidates):** word-bars/leader-dots convergence on one typographic language (per §3 mode rule) · visual QA of re-hud column alignment and board grid on real novel content (only her eyes can judge). *(Read-tracking declined Dec 2026: position implies read state, so the ✓/○ dots are restored as a declared positional inference — see §3/§5.)*
 
 ## 9. Review checklist
 
