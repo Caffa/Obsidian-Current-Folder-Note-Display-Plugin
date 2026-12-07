@@ -183,7 +183,7 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 
 		// Use debounced refresh for all file events
 		this.registerEvent(this.app.workspace.on('file-open', (file) => {
-			// In-panel jumps (outline rows, scrubber ticks, wave bars) re-open the note that
+			// In-panel jumps (outline rows, wave bars) re-open the note that
 			// is already active. Rebuilding the whole panel for those made the scrub-reader
 			// wave strip flash placeholder→real bars on every click; the cursor indicator
 			// handles the position move without a rebuild.
@@ -518,7 +518,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			});
 		}
 
-		const groupBtn = bar.createEl('button', { cls: 'cfn-control-pill cfn-control-group' });
+		const groupBtn = bar.createEl('button', { cls: 'cfn-control-pill' });
 		groupBtn.setAttribute('type', 'button');
 		groupBtn.setText(`Theme: ${this.themeGroupLabel()}`);
 		groupBtn.title = `Switch theme group (next: ${this.nextThemeGroupLabel()})`;
@@ -674,7 +674,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			p.classList.add('extra-heading-style');
 		}
 
-		// Shared heading-jump path: outline rows, scrubber ticks and waveform bars all use this.
+		// Shared heading-jump path: outline rows and waveform bars both use this.
 		p.addEventListener('click', (event) => {
 			event.preventDefault();
 			this.safeOpenFile(file, line !== undefined ? { line } : undefined);
@@ -825,11 +825,8 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			text: 'CURRENT NOTE OUTLINE'
 		});
 
-		// Group 4 replaces the outline visualization: scrubber ticks (Z) or waveform + position row (NN).
-		let headingsHost: HTMLElement = section;
-		if (variant === 'reading-player') {
-			headingsHost = section.createEl('div', { cls: 'scrub-track' });
-		} else if (variant === 'scrub-reader') {
+		// Position group replaces the outline visualization with the waveform + position row.
+		if (variant === 'scrub-reader') {
 			this.buildScrubReaderFrame(section);
 		}
 
@@ -846,21 +843,21 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 					return;
 				}
 				loadingEl.remove();
-				await this.fillOutline(headingsHost, section, file, variant);
+				await this.fillOutline(section, file, variant);
 				this.applyCurrentHeadingIndicator();
 			}, 10);
 			this.pendingTimers.add(outlineTimerId);
 		} else {
 			// Live update path: no loading indicator, no setTimeout
-			await this.fillOutline(headingsHost, section, file, variant);
+			await this.fillOutline(section, file, variant);
 			this.applyCurrentHeadingIndicator();
 		}
 	}
 
 	/** Renders headings into the outline host (cache first, fallback to a queued-style direct read). */
-	private async fillOutline(headingsHost: HTMLElement, section: HTMLElement, file: TFile, variant: CfnVariantName): Promise<void> {
+	private async fillOutline(section: HTMLElement, file: TFile, variant: CfnVariantName): Promise<void> {
 		// Try cache first
-		const usedCache = this.createClickableHeadingsFromCache(headingsHost, file, true);
+		const usedCache = this.createClickableHeadingsFromCache(section, file, true);
 
 		if (!usedCache) {
 			// Fallback to file read if cache unavailable
@@ -870,18 +867,18 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 					return;
 				}
 				if (fileContent) {
-					this.createClickableHeadings(headingsHost, fileContent, file.path, true);
+					this.createClickableHeadings(section, fileContent, file.path, true);
 				} else {
-					headingsHost.createEl('p', { text: 'No content found', cls: 'empty-state-subtext' });
+					section.createEl('p', { text: 'No content found', cls: 'empty-state-subtext' });
 				}
 			} catch (err) {
 				console.error("Error loading outline:", err);
-				headingsHost.createEl('p', { text: 'Failed to load outline', cls: 'error-note' });
+				section.createEl('p', { text: 'Failed to load outline', cls: 'error-note' });
 			}
 		}
 
-		// Capture the rendered headings so the variant UI (ticks, wave, labels) can react to the cursor.
-		this.outlineHeadingData = Array.from(headingsHost.querySelectorAll<HTMLElement>('.basic-heading'))
+		// Capture the rendered headings so the variant UI (wave, labels) can react to the cursor.
+		this.outlineHeadingData = Array.from(section.querySelectorAll<HTMLElement>('.basic-heading'))
 			.filter((el) => el.dataset.line !== undefined)
 			.map((el) => ({
 				text: el.querySelector('.heading-text')?.textContent ?? el.textContent?.trim() ?? '',
@@ -889,30 +886,8 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				level: this.headingLevelOfClass(el.classList)
 			}));
 
-		if (variant === 'reading-player') {
-			this.positionScrubberTicks(headingsHost);
-		}
 		if (variant === 'scrub-reader') {
 			this.startWaveformRead(section, file);
-		}
-	}
-
-	/**
-	 * Scrubber ticks: heading i of n sits at i/(n-1) mapped into 2%..98% (inline --cfn-tick-x;
-	 * CSS centers the tick on it). Guarded for n ≤ 1 (single tick at 50%). Edge ticks clamp the
-	 * active-heading label so it never overflows the panel edge.
-	 */
-	private positionScrubberTicks(track: HTMLElement): void {
-		const ticks = Array.from(track.querySelectorAll<HTMLElement>('.basic-heading'));
-		const total = ticks.length;
-		for (let i = 0; i < total; i++) {
-			const tick = ticks[i];
-			const pct = total <= 1 ? 50 : 2 + (96 * i) / (total - 1);
-			tick.style.setProperty('--cfn-tick-x', `${pct}%`);
-			tick.dataset.tickEdge = pct >= 90 ? 'right' : pct <= 8 ? 'left' : '';
-			if (!tick.dataset.tickEdge) {
-				delete tick.dataset.tickEdge;
-			}
 		}
 	}
 
@@ -1057,17 +1032,6 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				const yaCount = navSection?.querySelector<HTMLElement>('.ya-count');
 				if (yaCount) {
 					yaCount.setText(activeIndex !== null && total > 0 ? `${activeIndex + 1}/${total} headings` : (total > 0 ? `–/${total} headings` : ''));
-				}
-				break;
-			}
-			case 'reading-player': {
-				const track = section.querySelector<HTMLElement>('.scrub-track');
-				if (track) {
-					if (activeIndex !== null && total > 0) {
-						track.dataset.progress = `${activeIndex + 1}/${total}`;
-					} else {
-						track.removeAttribute('data-progress');
-					}
 				}
 				break;
 			}
@@ -1340,11 +1304,6 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			// Navigation header with prev/next
 			const navHeader = bannerHost.createDiv({ cls: 'navigation-header' });
 
-			// Reading Player transport readout (CHAPTER n/m), rendered by the header ::after.
-			if (this.activeVariant === 'reading-player') {
-				navHeader.dataset.chapter = `${currentFileIndex + 1}/${files.length}`;
-			}
-
 			// Previous note
 			if (currentFileIndex > 0) {
 				const prevNote = files[currentFileIndex - 1];
@@ -1413,8 +1372,11 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				void this.buildOutlineInto(outlineSection, files[currentFileIndex], true);
 			}
 
-			// Add separator
-			mainContent.createDiv({ cls: 'section-separator' });
+			// Separator between the nav/outline stack and the flat list — only the
+			// classic group's replica styling consumes it (frozen pre-feature look).
+			if (this.activeVariant === 'classic') {
+				mainContent.createDiv({ cls: 'section-separator' });
+			}
 		}
 
 		// Always show flat list view
@@ -1517,7 +1479,6 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 		// Apply display classes
 		container.classList.add('compact-mode'); // Always use compact mode
-		// container.classList.toggle('expanded-mode', displayMode === 'expanded'); // Removed
 		const shouldApplyBiggerText = this.plugin.settings.biggerText &&
 			(!this.plugin.settings.biggerTextMobileOnly || Platform.isMobile);
 		container.classList.toggle('bigger-text', shouldApplyBiggerText);
@@ -1997,7 +1958,7 @@ class CurrentFolderNotesDisplaySettingTab extends PluginSettingTab {
 
 		new Setting(displayEl)
 			.setName('Show word counts')
-			.setDesc('Compute per-note word counts for themes that display them (word bars, flat deck, HUD, scrub reader, reading player). Turning this off skips the extra reads.')
+			.setDesc(`Compute per-note word counts for themes that display them (${[...WORD_COUNT_VARIANTS].join(', ')}). Turning this off skips the extra reads.`)
 			.addToggle(toggle => toggle
 				.setValue(this.plugin.settings.showWordCounts)
 				.onChange(async (value) => {

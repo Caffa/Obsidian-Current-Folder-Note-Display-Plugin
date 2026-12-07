@@ -8,8 +8,8 @@ export type CfnVariantName =
 	| 'word-bars' | 'leader-dots'                              // group 1 (auto light/dark)
 	| 'book-plates'                                            // group 2 · Numeral Hero (the plates × deck cross)
 	| 'departure-board' | 're-hud'                             // group 3 · Status
-	| 'reading-player' | 'scrub-reader'                        // group 4 · Position First
-	| 'tracklist' | 'ink-vermilion' | 'edge-tabs' | 'swiss-index'; // group 5 · Identity (mode-split)
+	| 'scrub-reader'                                           // group 4 · Position (reading-player archived)
+	| 'tracklist' | 'ink-vermilion';                           // group 5 · Identity (mode-independent mood themes)
 
 export type CfnHeadingMarker = 'underline' | 'scribble';
 
@@ -28,8 +28,10 @@ export const THEME_GROUPS: Record<CfnThemeGroup, CfnGroupDef> = {
 	typographic: { cycleEnabled: false, dark: ['word-bars'], light: ['leader-dots'] },
 	numeral: { cycleEnabled: false, dark: ['book-plates'], light: ['book-plates'] },
 	status: { cycleEnabled: true, dark: ['departure-board', 're-hud'], light: ['departure-board', 're-hud'] },
-	position: { cycleEnabled: true, dark: ['reading-player', 'scrub-reader'], light: ['reading-player', 'scrub-reader'] },
-	identity: { cycleEnabled: true, dark: ['tracklist', 'ink-vermilion', 'edge-tabs'], light: ['swiss-index'] },
+	position: { cycleEnabled: false, dark: ['scrub-reader'], light: ['scrub-reader'] },
+	// Mood themes are mode-independent (DESIGN.md §3): one concept in both vault
+	// modes, palette adapted by the vault variables. edge-tabs / swiss-index archived.
+	identity: { cycleEnabled: true, dark: ['tracklist', 'ink-vermilion'], light: ['tracklist', 'ink-vermilion'] },
 };
 
 /** Control-bar group cycle order: classic FIRST so it is one click from typographic. */
@@ -78,7 +80,7 @@ export function resolveThemeVariant(group: CfnThemeGroup, variantIndex: number, 
 
 /** Themes whose rows show word-count chips/bars/tags. */
 export const WORD_COUNT_VARIANTS: ReadonlySet<CfnVariantName> = new Set([
-	'word-bars', 'book-plates', 'departure-board', 're-hud', 'scrub-reader', 'reading-player', 'tracklist', 'swiss-index',
+	'word-bars', 'book-plates', 'departure-board', 're-hud', 'scrub-reader', 'tracklist',
 ]);
 
 /**
