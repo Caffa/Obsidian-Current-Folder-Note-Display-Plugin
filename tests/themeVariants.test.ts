@@ -61,10 +61,10 @@ describe('resolveThemeVariant', () => {
 
 describe('word-count gating', () => {
 	it('covers exactly the themes that display counts', () => {
-		for (const variant of ['word-bars', 'flat-deck', 're-hud', 'scrub-reader', 'reading-player', 'tracklist']) {
+		for (const variant of ['word-bars', 'flat-deck', 're-hud', 'scrub-reader', 'reading-player', 'tracklist', 'swiss-index']) {
 			assert.ok(WORD_COUNT_VARIANTS.has(variant as any), variant);
 		}
-		for (const variant of ['classic', 'leader-dots', 'book-plates', 'departure-board', 'ink-vermilion', 'edge-tabs', 'swiss-index']) {
+		for (const variant of ['classic', 'leader-dots', 'book-plates', 'departure-board', 'ink-vermilion', 'edge-tabs']) {
 			assert.ok(!WORD_COUNT_VARIANTS.has(variant as any), variant);
 		}
 	});

@@ -2963,15 +2963,23 @@ body.theme-light .view-content[data-cfn-group="identity"][data-cfn-variant="swis
     width: 100%;
 }
 
-/* ghost numerals right */
+/* rows are title-only: the number span is created for every variant, hidden here */
 body.theme-light .view-content[data-cfn-group="identity"][data-cfn-variant="swiss-index"] .file-number {
+    display: none;
+}
+
+/* word count on the right edge (shared "3.6K" chip, mono) */
+body.theme-light .view-content[data-cfn-group="identity"][data-cfn-variant="swiss-index"] .file-wordcount {
     order: 2;
     margin-left: auto;
-    font-family: var(--cfn-mono, var(--font-monospace));
-    font-size: 19px;
-    font-weight: 350;
-    font-variant-numeric: tabular-nums;
+    padding-left: 12px;
+    font-size: 11px;
     color: var(--text-muted);
+}
+
+/* current row: count turns accent like tracklist / scrub-reader / re-hud */
+body.theme-light .view-content[data-cfn-group="identity"][data-cfn-variant="swiss-index"] .file-container.current .file-wordcount {
+    color: var(--text-accent);
 }
 
 body.theme-light .view-content[data-cfn-group="identity"][data-cfn-variant="swiss-index"] .file-title {
