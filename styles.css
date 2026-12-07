@@ -992,11 +992,21 @@
 }
 
 /* Rows: single text link, no chips — the old muted list with accent rail */
+/* The pre-feature DOM wrapped every row in a bare <p> (UA margin 1em 0 = one
+ * view-em) inside a block .file-container; the renderer now emits the <a>
+ * directly. Recreate the old rhythm: block wrapper, one view-em above the
+ * container and below the row. The old <a>'s 1px vertical margins always
+ * collapsed into the <p>'s 1em, so they are not reproduced. */
+.view-content[data-cfn-group="classic"] .file-container {
+	display: block;
+	margin-top: var(--font-ui-medium);
+}
+
 .view-content[data-cfn-group="classic"] .folder-notes-style {
     display: block;
     width: auto;
     min-height: 0;
-    margin: 1px 0;
+    margin: 0 0 var(--font-ui-medium) 0;
     padding: 3px 6px;
     border-left: 2px solid transparent;
     border-radius: 0;
@@ -1027,7 +1037,8 @@
 /* The old "★" marker on the current note, via the preserved title span */
 .view-content[data-cfn-group="classic"] .folder-notes-style.current-file {
     color: var(--text-normal);
-    font-weight: var(--font-medium);
+    /* font-weight stays unset: the runtime-injected `.current-file { font-weight: bold }`
+     * carried the pre-feature bold, and a declaration here would out-rank it */
     border-left: 2px solid var(--text-accent);
 }
 
@@ -1044,7 +1055,8 @@
     border-left: 1px solid var(--background-modifier-border);
 }
 
-.view-content[data-cfn-group="classic"] .basic-heading:hover {
+.view-content[data-cfn-group="classic"] .basic-heading:hover,
+.view-content[data-cfn-group="classic"] .outline-section .basic-heading:hover {
     background: transparent;
 }
 
@@ -1053,10 +1065,12 @@
     font-size: var(--font-ui-smaller);
 }
 
-/* Classic keeps the original inherit (no 12.5px L2/L3 step from the skeleton ramp) */
+/* Classic keeps the original heading size — L2/L3 must re-state it because a
+ * bare `inherit` would pick up the 15px view font instead of cascading from
+ * .basic-heading (var(--font-ui-smaller)) the way the pre-feature file did */
 .view-content[data-cfn-group="classic"] .basic-heading.heading-level-2,
 .view-content[data-cfn-group="classic"] .basic-heading.heading-level-3 {
-    font-size: inherit;
+    font-size: var(--font-ui-smaller);
 }
 
 .view-content[data-cfn-group="classic"] .heading-level-1 {
@@ -1096,8 +1110,13 @@
     border-left: 1px solid var(--text-accent);
 }
 
-.view-content[data-cfn-group="classic"] .folder-section-header {
+/* (0,5,0) descendant paths out-rank the skeleton's (0,4,0)
+ * .outline-section/.notes-flat-list section-header rules */
+.view-content[data-cfn-group="classic"] .folder-section-header,
+.view-content[data-cfn-group="classic"] .outline-section .folder-section-header,
+.view-content[data-cfn-group="classic"] .notes-flat-list .folder-section-header {
     font-size: 11px;
+    font-weight: inherit; /* skeleton sets 500; the original header inherited normal */
     text-transform: uppercase;
     color: var(--text-faint);
     margin: 8px 0 3px 0;
