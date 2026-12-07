@@ -25,7 +25,7 @@ Variants: `word-bars` (dark) / `leader-dots` (light) — same idea, type carries
 Device: the figure column / dotted leader. No boxes, no fills, no icons, no animation.
 
 **2. Numeral Hero** — *"The chapter number is the hero: enumerate, don't decorate."*
-Job: **Scan**. One theme built from the book-plates × flat-deck cross (P: exact mix — deck's tint + edge treatment, plates' structure; the full-card accent inversion is banned as the glare source; inversion may apply to the numeral only).
+Job: **Scan**. One theme built from the book-plates × flat-deck cross (landed in `0ed005f`: plates' card structure, deck's tint + accent edge; inversion applies to the numeral only).
 Variants: the single cross theme.
 Device: the plate card. No icons, no bars, no animation.
 
@@ -45,7 +45,7 @@ Device: the wave strip + needle.
 **5. Tracklist** — editorial rhythm in an album-sleeve mood: reading flow carried by type and whitespace. Keeps the equalizer as its single flourish.
 Device: EQ.
 
-**6. Ink-vermilion** (P) — literati storybook (章回体): decorative serif with character, ceremony over density.
+**6. Ink-vermilion** — literati storybook (章回体): decorative serif with character, ceremony over density. Kept (confirmed Dec 2026).
 Device: seal stamp + colophon.
 
 Archived in v1: `reading-player`, `book-plates` (merged into Numeral cross), `edge-tabs`, `swiss-index`.
@@ -79,18 +79,20 @@ Utility themes may borrow movement *discipline* (neubrutalism's "borders are str
 
 ## 7. Classic
 
-`classic` is a frozen compatibility snapshot of the pre-feature panel, exempt from budgets. **Known regression (fix owed):** the scoped replica drifted — heading spacing cramped, file font size too small vs the true pre-feature look (source of truth: git `1091293` base styles). Restore faithful metrics, then re-freeze.
+`classic` is a frozen compatibility snapshot of the pre-feature panel, exempt from budgets. **Regression fixed** (`caacf1e`): the replica had drifted — the old renderer's `<p>` margins carried the row rhythm, and skeleton rules leaked heading font sizes and weights. Metrics restored and verified pixel-identical via a computed-style harness; classic stays frozen and exempt.
 
-## 8. Fix queue (v1 → v2)
+## 8. Fix queue (v1 → v2) — all landed
 
-1. **Classic regression** — restore pre-feature spacing + font sizes from `1091293`, then freeze. *(in progress)*
-2. **Numeral cross** — merge plates + deck; ban full-card accent inversion.
-3. **re-hud** — indicator column vs number column resolved; indicators stay.
-4. **departure-board** — outline headings less greyed.
-5. **Unnumbered files** — real symbol, never fake padded numbers.
-6. **Status honesty** — real read-tracking, or cut READ/DUE/XP.
-7. **Consolidation** — archive `reading-player`, `edge-tabs`, `swiss-index`; land the Numeral cross; enforce mood mode-independence; purge dead CSS (`--cfn-mono`, `.notes-sections`, `.expanded-mode`, `.cfn-control-group`, `.section-separator` DOM); fix settings copy (says 5 themes, 7 exist).
-8. **(P) Ink-vermilion** — keep (leaning) or cut.
+1. **Classic regression** — done (`caacf1e`, computed-style verified).
+2. **Numeral cross** — done (`0ed005f`): merge + full-card inversion banned.
+3. **re-hud honesty** — done (`f2a832c`): indicator/number columns separated; fake ✓/○ cut; XP → real "CHAPTER n OF m" progress.
+4. **departure-board honesty** — done (`6306f48`): READ/DUE → real word counts; outline headings --text-muted.
+5. **Unnumbered files** — done (`e9d7b60`): `◆` symbol replaces padded fake positions.
+6. **Status honesty** — done via cut (`f2a832c`, `6306f48`); real read-tracking (click a dot to mark a chapter read, making ✓ true) is a designed follow-up option, not yet scheduled.
+7. **Consolidation** — done (`c8a2796`, −679 lines): archives enforced, moods mode-independent, dead CSS/TS purged, settings copy derived from `WORD_COUNT_VARIANTS`.
+8. **Ink-vermilion** — resolved: keep.
+
+**Open follow-ups (v3 candidates):** real read-tracking feature · word-bars/leader-dots convergence on one typographic language (per §3 mode rule) · visual QA of re-hud column alignment and board grid on real novel content (only her eyes can judge).
 
 ## 9. Review checklist
 
