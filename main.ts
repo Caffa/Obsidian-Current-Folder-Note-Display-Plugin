@@ -232,9 +232,11 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 		};
 		window.addEventListener(HEADING_CORE_UPDATED, this.headingCoreUpdatedListener);
 
-		// Group 1 and 5 switch variants with the vault's dark/light mode. Any flip re-runs the
-		// render path (same one the cycle button uses): attribute re-stamping alone would leave
-		// mode-specific DOM (word-bars meta chips, identity mono labels) inside the new variant.
+		// Only group 1 (typographic) switches variants with the vault's dark/light mode now
+		// (word-bars ↔ leader-dots); all other groups are mode-independent (DESIGN.md §3).
+		// Any flip re-runs the render path (same one the cycle button uses): attribute
+		// re-stamping alone would leave mode-specific DOM (word-bars meta chips) inside
+		// the new variant.
 		const themeObserver = new MutationObserver(debounce(() => {
 			void this.refreshView();
 		}, 100, true));
@@ -899,15 +901,31 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		return 1;
 	}
 
+	/**
+	 * Name-derived row number of the current file — the exact value its list row shows
+	 * in `.file-number` (law 3: labels must not invent a position the row disagrees with).
+	 */
+	private currentFileRowNumber(): string {
+		const file = this.outlineFilePath ? this.app.vault.getAbstractFileByPath(this.outlineFilePath) : null;
+		return file instanceof TFile ? fileNumber(file.basename) : '◆';
+	}
+
 	/** Mono labels under the note title that only exist in identity dark variants. */
 	private buildVariantTitleExtras(section: HTMLElement, variant: CfnVariantName): void {
 		if (variant === 'tracklist') {
 			const label = section.createEl('div', { cls: 'track-label' });
-			const track = this.currentFilePosition >= 0 ? ` · TRACK ${pad2(this.currentFilePosition + 1)}` : '';
+			// TRACK number = the current row's .file-number (name-derived), not the sort
+			// position — the two drift apart, and ◆ passes through verbatim as TRACK ◆.
+			const track = this.currentFilePosition >= 0 ? ` · TRACK ${this.currentFileRowNumber()}` : '';
 			label.setText(`${pad2(this.currentFolderFileCount)} CHAPTERS${track}`);
 		} else if (variant === 'ink-vermilion') {
-			const colophon = section.createEl('div', { cls: 'ink-colophon' });
-			colophon.setText(`PART ${toRoman(this.currentFilePosition + 1)} · SCENE 01`);
+			// Same >= 0 guard as tracklist; PART = row number in roman, ◆ stays ◆ (law 3).
+			if (this.currentFilePosition >= 0) {
+				const number = this.currentFileRowNumber();
+				const part = number === '◆' ? '◆' : toRoman(Number(number));
+				const colophon = section.createEl('div', { cls: 'ink-colophon' });
+				colophon.setText(`PART ${part} · SCENE 01`);
+			}
 		}
 	}
 
@@ -1046,7 +1064,10 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				const colophon = this.contentEl.querySelector<HTMLElement>('.ink-colophon');
 				if (colophon) {
 					const scene = activeIndex !== null ? pad2(activeIndex + 1) : '01';
-					colophon.setText(`PART ${toRoman(Math.max(1, this.currentFilePosition + 1))} · SCENE ${scene}`);
+					// Same name-derived row number as the initial render — label and row agree (law 3).
+					const number = this.currentFileRowNumber();
+					const part = number === '◆' ? '◆' : toRoman(Number(number));
+					colophon.setText(`PART ${part} · SCENE ${scene}`);
 				}
 				break;
 			}
@@ -1352,6 +1373,10 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				const progressTrack = progress.createDiv({ cls: 'hud-progress-track' });
 				const chapterPct = files.length > 0 ? Math.round(((currentFileIndex + 1) / files.length) * 100) : 0;
 				progressTrack.style.setProperty('--cfn-progress-fill', `${chapterPct}%`);
+				// Position readout BY DESIGN: this caption reports ordering progress (sort
+				// index in the list), unlike the identity labels' name-derived row numbers
+				// (.file-number). Do not "align" it with fileNumber — they measure different
+				// things (DESIGN.md law 3 keeps each number honest to its own source).
 				progress.createDiv({ cls: 'hud-progress-caption', text: `CHAPTER ${currentFileIndex + 1} OF ${files.length}` });
 			}
 

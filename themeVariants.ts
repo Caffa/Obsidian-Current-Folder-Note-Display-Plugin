@@ -84,13 +84,26 @@ export const WORD_COUNT_VARIANTS: ReadonlySet<CfnVariantName> = new Set([
 ]);
 
 /**
- * Chapter number for `.file-number`: the first digit run in the basename.
- * Unnumbered files get the real ◆ symbol — never a padded fake position
- * (DESIGN.md law 3). One glyph, so it renders fine in serif and mono slots.
+ * Chapter number for `.file-number`: the first digit run in the basename that is NOT
+ * part of a date/timestamp. Runs joined to another digit run by a `.`, `:` or dash
+ * ("2024-07-18", "00.23.23") are date fragments, not chapter numbers, and are skipped —
+ * so export-style names ("About - Quiet Mistress 2024-07-18 00.23.23.excalidraw") fall
+ * through to ◆. A run with no separator-adjacent digits survives even if it *could* be
+ * a date: a bare trailing year ("About - Quiet Mistress 2024") is not provably a date
+ * and is still the most useful number, so it is kept. Unnumbered files get the real ◆
+ * symbol — never a padded fake position (DESIGN.md law 3). One glyph, so it renders
+ * fine in serif and mono slots.
  */
 export function fileNumber(basename: string): string {
-	const match = basename.match(/\d+/);
-	if (match) return match[0];
+	const run = /\d+/g;
+	let match: RegExpExecArray | null;
+	while ((match = run.exec(basename)) !== null) {
+		// Date/time adjacency: the run sits on one side of a `. : - – —` with another
+		// digit run on the other side ("2024-07", "07-18", "00.23", "23.23").
+		const joinedRight = /^\s*[-–—:.]\s*\d/.test(basename.slice(match.index + match[0].length));
+		const joinedLeft = /\d\s*[-–—:.]\s*$/.test(basename.slice(0, match.index));
+		if (!joinedRight && !joinedLeft) return match[0];
+	}
 	return '◆';
 }
 

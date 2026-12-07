@@ -97,6 +97,23 @@ describe('fileNumber', () => {
 	it('falls back to the real ◆ symbol for unnumbered files (never a fake padded position)', () => {
 		assert.strictEqual(fileNumber('Hollow Bells'), '◆');
 		assert.strictEqual(fileNumber('About — X'), '◆');
+		assert.strictEqual(fileNumber('Preamble'), '◆');
+	});
+
+	it('keeps the live chapter formats: label-prefixed runs and leading numbers', () => {
+		assert.strictEqual(fileNumber('Chapter — T1 xxx'), '1');
+		assert.strictEqual(fileNumber('Chapter - T11 Children'), '11');
+		assert.strictEqual(fileNumber('06 - Northward'), '06');
+	});
+
+	it('skips digit runs that are part of a date/timestamp', () => {
+		// Every run in the name sits inside "2024-07-18" / "00.23.23" → nothing survives.
+		assert.strictEqual(fileNumber('About -  Quiet Mistress 2024-07-18 00.23.23.excalidraw'), '◆');
+		assert.strictEqual(fileNumber('Recording 12:30'), '◆');
+	});
+
+	it('accepts a bare year: not provably a date, so it survives (documented heuristic)', () => {
+		assert.strictEqual(fileNumber('About - Quiet Mistress 2024'), '2024');
 	});
 });
 

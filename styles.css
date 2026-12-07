@@ -208,13 +208,6 @@
     opacity: 0.7;
 }
 
-.nav-title-group {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    margin: 0 6px;
-}
-
 .prev-note .nav-direction {
     margin-right: 4px;
 }
@@ -448,7 +441,6 @@
     --cfn-text: var(--text-normal);
     --cfn-muted: var(--text-muted);
     --cfn-faint: var(--text-faint);
-    --cfn-accent: var(--interactive-accent);        /* fills, bars, borders */
     --cfn-accent-text: var(--text-accent);          /* accent-colored text */
     --cfn-mono: var(--font-monospace);              /* instrument readouts */
     padding: 16px;                                   /* the panel itself stays transparent */
@@ -634,9 +626,10 @@
 }
 
 /* The current row's inline outline must stack BELOW the row. Variant scopes set
- * `display: flex` on .file-container at (0,4,1)–(0,5,1) specificity (body.theme-X
- * variants), which beats this (0,4,0) rule and squeezes the outline headings
- * beside the row into wrapped slivers. The current container always stacks. */
+ * `display: flex` on .file-container at (0,5,0) (group+variant attribute pairs) or
+ * (0,4,1) (typographic's body.theme-X element prefix) — both out-rank this (0,4,0)
+ * rule on specificity, so the !important flag, not specificity, is the actual
+ * tie-break that keeps the current container stacking. */
 .view-content[data-cfn-group] .file-container.current {
     display: block !important;
     height: auto;
@@ -1439,6 +1432,9 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
 .view-content[data-cfn-group="numeral"][data-cfn-variant="book-plates"] .file-container.current {
     background: var(--background-secondary-alt);
     border-left: 3px solid var(--interactive-accent);
+    /* 3px accent edge vs the 1px sibling border jogs content 2px right; trim
+     * padding-left (12→10) so hero numeral + right chip line up with siblings. */
+    padding-left: 10px;
 }
 
 .view-content[data-cfn-group="numeral"][data-cfn-variant="book-plates"] .file-container.current .file-number {
@@ -1608,6 +1604,16 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     align-items: center;
     width: 100%;
     min-height: 36px;
+}
+
+/* Words off: collapse the fixed 52px count column (mirrors word-bars' collapse). */
+.view-content[data-cfn-group="status"][data-cfn-variant="departure-board"][data-cfn-words="off"] .folder-notes-style {
+    grid-template-columns: 32px 1fr;
+}
+
+/* ● HERE occupied the count column; with it collapsed, ride the title column's edge. */
+.view-content[data-cfn-group="status"][data-cfn-variant="departure-board"][data-cfn-words="off"] .file-container.current .folder-notes-style::after {
+    grid-column: 2;
 }
 
 .view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .file-number {
@@ -1908,7 +1914,9 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
 /* Full-bleed notched current row (the notch/edge/gradient carry the state) */
 .view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .file-container.current {
     margin: 0 -16px;
-    padding: 0 16px;
+    /* Same jog as book-plates: the 2px accent edge (with symmetric padding) pushes
+     * content 2px right of sibling rows; trim padding-left (16→14) to even it out. */
+    padding: 0 16px 0 14px;
     background: linear-gradient(90deg, color-mix(in srgb, var(--interactive-accent) 10%, transparent), transparent);
     clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%);
     border-left: 2px solid var(--interactive-accent);
