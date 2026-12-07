@@ -1589,7 +1589,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 						return;
 					}
 					entry.count = count;
-					entry.textEl?.setText(formatWordCount(count, variant === 'flat-deck' ? 'k-words' : 'K'));
+					entry.textEl?.setText(formatWordCount(count));
 					if (variant === 'word-bars') {
 						this.applyWordBarEntries();
 					}

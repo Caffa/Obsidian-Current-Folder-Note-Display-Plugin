@@ -6,7 +6,7 @@ export type CfnThemeGroup = 'classic' | 'typographic' | 'numeral' | 'status' | '
 export type CfnVariantName =
 	| 'classic'                                                // group 0 (restored pre-feature look)
 	| 'word-bars' | 'leader-dots'                              // group 1 (auto light/dark)
-	| 'book-plates' | 'flat-deck'                              // group 2 · Numeral Hero
+	| 'book-plates'                                            // group 2 · Numeral Hero (the plates × deck cross)
 	| 'departure-board' | 're-hud'                             // group 3 · Status
 	| 'reading-player' | 'scrub-reader'                        // group 4 · Position First
 	| 'tracklist' | 'ink-vermilion' | 'edge-tabs' | 'swiss-index'; // group 5 · Identity (mode-split)
@@ -23,8 +23,10 @@ export interface CfnGroupDef {
 
 export const THEME_GROUPS: Record<CfnThemeGroup, CfnGroupDef> = {
 	classic: { cycleEnabled: false, dark: ['classic'], light: ['classic'] },
+	// Single-variant groups set cycleEnabled: false — ensureControlBar hides the
+	// Style button unless cycleEnabled && count > 1, so no special-casing needed.
 	typographic: { cycleEnabled: false, dark: ['word-bars'], light: ['leader-dots'] },
-	numeral: { cycleEnabled: true, dark: ['book-plates', 'flat-deck'], light: ['book-plates', 'flat-deck'] },
+	numeral: { cycleEnabled: false, dark: ['book-plates'], light: ['book-plates'] },
 	status: { cycleEnabled: true, dark: ['departure-board', 're-hud'], light: ['departure-board', 're-hud'] },
 	position: { cycleEnabled: true, dark: ['reading-player', 'scrub-reader'], light: ['reading-player', 'scrub-reader'] },
 	identity: { cycleEnabled: true, dark: ['tracklist', 'ink-vermilion', 'edge-tabs'], light: ['swiss-index'] },
@@ -76,7 +78,7 @@ export function resolveThemeVariant(group: CfnThemeGroup, variantIndex: number, 
 
 /** Themes whose rows show word-count chips/bars/tags. */
 export const WORD_COUNT_VARIANTS: ReadonlySet<CfnVariantName> = new Set([
-	'word-bars', 'flat-deck', 're-hud', 'scrub-reader', 'reading-player', 'tracklist', 'swiss-index',
+	'word-bars', 'book-plates', 're-hud', 'scrub-reader', 'reading-player', 'tracklist', 'swiss-index',
 ]);
 
 /**
@@ -89,16 +91,9 @@ export function fileNumber(basename: string, position: number): string {
 	return String(position + 1).padStart(2, '0');
 }
 
-/** count → label. 'K' → "3.4K" (word bars / HUD / scrub reader / player), 'k-words' → "3.4k words" (flat deck). */
-export function formatWordCount(count: number, style: 'K' | 'k-words'): string {
-	if (style === 'k-words') {
-		return count >= 1000 ? `${trimK(count / 1000)}k words` : `${count} words`;
-	}
+/** count → label in 'K' format: "3.4K", sub-1k counts render bare ("937"). */
+export function formatWordCount(count: number): string {
 	return count >= 1000 ? `${(count / 1000).toFixed(1)}K` : String(count);
-}
-
-function trimK(value: number): string {
-	return value.toFixed(1).replace(/\.0$/, '');
 }
 
 /** Word-bars row: length bar width in px (6..44), proportional to the largest count on display. */

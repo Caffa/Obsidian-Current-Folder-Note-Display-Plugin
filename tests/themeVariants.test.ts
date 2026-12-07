@@ -19,8 +19,8 @@ import {
 
 describe('resolveThemeVariant', () => {
 	it('clamps a persisted index instead of wrapping', () => {
-		assert.deepStrictEqual(resolveThemeVariant('numeral', 7, true), { variant: 'flat-deck', index: 1, count: 2 });
 		assert.deepStrictEqual(resolveThemeVariant('status', -3, true), { variant: 'departure-board', index: 0, count: 2 });
+		assert.deepStrictEqual(resolveThemeVariant('status', 7, true), { variant: 're-hud', index: 1, count: 2 });
 	});
 
 	it('treats classic as a single non-cycling variant', () => {
@@ -35,6 +35,12 @@ describe('resolveThemeVariant', () => {
 		assert.strictEqual(THEME_GROUPS.typographic.cycleEnabled, false);
 	});
 
+	it('resolves the numeral cross as one mode-independent variant', () => {
+		assert.deepStrictEqual(resolveThemeVariant('numeral', 0, true), { variant: 'book-plates', index: 0, count: 1 });
+		assert.deepStrictEqual(resolveThemeVariant('numeral', 7, false), { variant: 'book-plates', index: 0, count: 1 });
+		assert.strictEqual(THEME_GROUPS.numeral.cycleEnabled, false);
+	});
+
 	it('identifies 3 dark identity variants and exactly 1 light variant', () => {
 		assert.deepStrictEqual(resolveThemeVariant('identity', 2, true), { variant: 'edge-tabs', index: 2, count: 3 });
 		assert.deepStrictEqual(resolveThemeVariant('identity', 99, false), { variant: 'swiss-index', index: 0, count: 1 });
@@ -43,8 +49,9 @@ describe('resolveThemeVariant', () => {
 	it('keeps mode-independent groups identical per mode', () => {
 		for (const group of ['numeral', 'status', 'position'] as const) {
 			assert.deepStrictEqual(THEME_GROUPS[group].dark, THEME_GROUPS[group].light);
-			assert.strictEqual(THEME_GROUPS[group].cycleEnabled, true);
 		}
+		assert.strictEqual(THEME_GROUPS.status.cycleEnabled, true);
+		assert.strictEqual(THEME_GROUPS.position.cycleEnabled, true);
 	});
 
 	it('cycles groups classic-first with a stable wrap', () => {
@@ -61,17 +68,17 @@ describe('resolveThemeVariant', () => {
 
 describe('word-count gating', () => {
 	it('covers exactly the themes that display counts', () => {
-		for (const variant of ['word-bars', 'flat-deck', 're-hud', 'scrub-reader', 'reading-player', 'tracklist', 'swiss-index']) {
+		for (const variant of ['word-bars', 'book-plates', 're-hud', 'scrub-reader', 'reading-player', 'tracklist', 'swiss-index']) {
 			assert.ok(WORD_COUNT_VARIANTS.has(variant as any), variant);
 		}
-		for (const variant of ['classic', 'leader-dots', 'book-plates', 'departure-board', 'ink-vermilion', 'edge-tabs']) {
+		for (const variant of ['classic', 'leader-dots', 'flat-deck', 'departure-board', 'ink-vermilion', 'edge-tabs']) {
 			assert.ok(!WORD_COUNT_VARIANTS.has(variant as any), variant);
 		}
 	});
 
-	it('formats the right-edge tags in 3.6K style (K counts, k-words stays flat-deck-only)', () => {
-		assert.strictEqual(formatWordCount(3600, 'K'), '3.6K');
-		assert.strictEqual(formatWordCount(940, 'K'), '940');
+	it('formats the right-edge tags in 3.6K style', () => {
+		assert.strictEqual(formatWordCount(3600), '3.6K');
+		assert.strictEqual(formatWordCount(940), '940');
 	});
 });
 
@@ -115,12 +122,10 @@ describe('fileDisplayTitle', () => {
 });
 
 describe('formatWordCount', () => {
-	it('formats K-style and k-words-style counts', () => {
-		assert.strictEqual(formatWordCount(3412, 'K'), '3.4K');
-		assert.strictEqual(formatWordCount(3412, 'k-words'), '3.4k words');
-		assert.strictEqual(formatWordCount(937, 'K'), '937');
-		assert.strictEqual(formatWordCount(3000, 'K'), '3.0K');
-		assert.strictEqual(formatWordCount(3000, 'k-words'), '3k words');
+	it('formats K-style counts, bare below 1000', () => {
+		assert.strictEqual(formatWordCount(3412), '3.4K');
+		assert.strictEqual(formatWordCount(937), '937');
+		assert.strictEqual(formatWordCount(3000), '3.0K');
 	});
 
 	it('scales word bars 6..44px', () => {

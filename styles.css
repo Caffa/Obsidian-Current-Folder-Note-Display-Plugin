@@ -6,10 +6,10 @@
  *    type ramp, hover affordance), bottom control bar
  * 3. Active-heading markers (settings: headingMarker)
  * 4. Classic group — scoped replica of the pre-feature look (git 1091293 base styles)
- * 5. Variant theme blocks — 12 scopes, ALL on vault variables (panel transparent):
+ * 5. Variant theme blocks — 9 scopes, ALL on vault variables (panel transparent):
  *      classic             : restores the original design (single variant, no style cycle)
  *      typographic         : word-bars (body.theme-dark) / leader-dots (body.theme-light)
- *      numeral             : book-plates / flat-deck
+ *      numeral             : book-plates (the plates × deck cross, single variant)
  *      status              : departure-board / re-hud
  *      position            : reading-player / scrub-reader
  *      identity            : tracklist / ink-vermilion / edge-tabs (body.theme-dark), swiss-index (body.theme-light)
@@ -1399,7 +1399,10 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
  * GROUP 2 — NUMERAL HERO (mode-independent)
  * ---------------------------------------------------------- */
 
-/* — Book Plates — */
+/* — Book Plates — the Numeral Hero cross (plates' card structure + big serif
+ * numeral, deck's calm current treatment). DESIGN.md §3 #2: full-card accent
+ * inversion is banned — the current card = subtle tint + accent edge, and the
+ * numeral alone carries the accent. 'K' word-count chips continue flat-deck's. — */
 .view-content[data-cfn-group="numeral"][data-cfn-variant="book-plates"] .current-note-title {
     font-family: Georgia, "New York", serif;
     font-size: 19px;
@@ -1449,9 +1452,11 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     align-items: baseline;
     min-height: 34px;
     gap: 10px;
+    width: 100%;
 }
 
 .view-content[data-cfn-group="numeral"][data-cfn-variant="book-plates"] .file-number {
+    flex: none;
     font-family: Georgia, "New York", serif;
     font-size: 20px;
     font-weight: 700;
@@ -1460,27 +1465,36 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
 }
 
 .view-content[data-cfn-group="numeral"][data-cfn-variant="book-plates"] .file-title {
+    flex: 1;
     font-size: 14.5px;
     color: var(--text-normal);
 }
 
-/* Inverted plate for the current chapter */
-.view-content[data-cfn-group="numeral"][data-cfn-variant="book-plates"] .file-container.current {
-    background: var(--interactive-accent);
-    border-color: var(--interactive-accent);
+/* 'K' word-count chip rides the row's right edge (real data) */
+.view-content[data-cfn-group="numeral"][data-cfn-variant="book-plates"] .file-wordcount {
+    flex: none;
+    font-size: 11px;
+    letter-spacing: 0.04em;
 }
 
-.view-content[data-cfn-group="numeral"][data-cfn-variant="book-plates"] .file-container.current:hover {
-    background: var(--interactive-accent-hover, var(--interactive-accent));
+/* Current plate = deck's calm treatment: subtle tint + accent edge — never a
+ * full-card accent inversion (the glare source). The flat-deck shadow is gone:
+ * its rgba literal was only grandfathered until this cross rebuild (§5.1). */
+.view-content[data-cfn-group="numeral"][data-cfn-variant="book-plates"] .file-container.current {
+    background: var(--background-secondary-alt);
+    border-left: 3px solid var(--interactive-accent);
 }
 
 .view-content[data-cfn-group="numeral"][data-cfn-variant="book-plates"] .file-container.current .file-number {
-    color: var(--text-on-accent);
+    color: var(--text-accent);
 }
 
 .view-content[data-cfn-group="numeral"][data-cfn-variant="book-plates"] .file-container.current .file-title {
-    color: var(--text-on-accent);
     font-weight: 600;
+}
+
+.view-content[data-cfn-group="numeral"][data-cfn-variant="book-plates"] .file-container.current .file-wordcount {
+    color: var(--text-accent);
 }
 
 .view-content[data-cfn-group="numeral"][data-cfn-variant="book-plates"] .file-container.current .folder-notes-style:hover {
@@ -1494,101 +1508,10 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     margin-top: 2px;
     padding-left: 24px;
     font-size: 13px;
-    color: var(--text-on-accent);
+    color: var(--text-muted);
 }
 
 .view-content[data-cfn-group="numeral"][data-cfn-variant="book-plates"] .file-container.current .basic-heading.cf-current {
-    color: var(--text-on-accent);
-    font-weight: 600;
-    text-decoration: underline;
-    text-decoration-thickness: 1px;
-    text-underline-offset: 3px;
-}
-
-/* — Flat Deck — */
-.view-content[data-cfn-group="numeral"][data-cfn-variant="flat-deck"] .basic-heading {
-    display: flex;
-    align-items: center;
-    min-height: 28px;
-    font-size: 13px;
-    color: var(--text-muted);
-}
-
-.view-content[data-cfn-group="numeral"][data-cfn-variant="flat-deck"] .heading-level-2 {
-    padding-left: 16px;
-}
-
-.view-content[data-cfn-group="numeral"][data-cfn-variant="flat-deck"] .heading-level-3 {
-    padding-left: 32px;
-}
-
-.view-content[data-cfn-group="numeral"][data-cfn-variant="flat-deck"] .basic-heading.cf-current {
-    color: var(--text-accent);
-    font-weight: 600;
-}
-
-.view-content[data-cfn-group="numeral"][data-cfn-variant="flat-deck"] .file-container {
-    position: relative;
-    background: var(--background-secondary);
-    border: 1px solid var(--background-modifier-border);
-    border-radius: 10px;
-    padding: 8px 12px;
-    margin-bottom: 8px;
-}
-
-.view-content[data-cfn-group="numeral"][data-cfn-variant="flat-deck"] .folder-notes-style {
-    display: flex;
-    align-items: center;
-    min-height: 34px;
-    gap: 8px;
-}
-
-.view-content[data-cfn-group="numeral"][data-cfn-variant="flat-deck"] .file-number {
-    font-family: Georgia, "New York", serif;
-    font-size: 16px;
-    line-height: 1;
-    color: var(--text-muted);
-}
-
-.view-content[data-cfn-group="numeral"][data-cfn-variant="flat-deck"] .file-title {
-    font-size: 14.5px;
-    color: var(--text-muted);
-    flex: 1;
-}
-
-/* Lifted current card with the accent left edge */
-.view-content[data-cfn-group="numeral"][data-cfn-variant="flat-deck"] .file-container.current {
-    background: var(--background-secondary-alt);
-    border-left: 3px solid var(--interactive-accent);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
-}
-
-.view-content[data-cfn-group="numeral"][data-cfn-variant="flat-deck"] .file-container.current .folder-notes-style {
-    gap: 10px;
-}
-
-.view-content[data-cfn-group="numeral"][data-cfn-variant="flat-deck"] .file-container.current .file-number {
-    font-size: 20px;
-    color: var(--text-accent);
-}
-
-.view-content[data-cfn-group="numeral"][data-cfn-variant="flat-deck"] .file-container.current .file-title {
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--text-normal);
-}
-
-.view-content[data-cfn-group="numeral"][data-cfn-variant="flat-deck"] .file-container.current .basic-heading {
-    display: flex;
-    align-items: center;
-    min-height: 28px;
-    margin-top: 2px;
-    font-size: 13px;
-    color: var(--text-muted);
-    padding-left: 26px;
-}
-
-.view-content[data-cfn-group="numeral"][data-cfn-variant="flat-deck"] .file-container.current .basic-heading.cf-current {
     color: var(--text-accent);
     font-weight: 500;
 }
