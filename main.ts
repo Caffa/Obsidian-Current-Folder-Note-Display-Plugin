@@ -33,6 +33,7 @@ import {
 	waveNeedlePct,
 	resolveThemeVariant,
 	wordBarWidth,
+	readingState,
 	THEME_GROUPS,
 	THEME_GROUP_CYCLE_ORDER,
 	THEME_GROUP_LABELS,
@@ -1146,8 +1147,17 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				this.lastHighlightedLine = null;
 			}
 
-			// (re-hud's old ✓ read / ○ due outline glyphs encoded list position, not
-			// real reads, and were cut — only the ► cf-current marker remains.)
+			if (this.activeVariant === 're-hud') {
+				// HUD outline ticks: ✓ already read / ► here / ○ still due, relative to
+				// the active heading. Read/due are positional inferences under the
+				// declared reading-in-order model (DESIGN.md §3) — position is real
+				// data; the glyph states the model.
+				for (let i = 0; i < headingEls.length; i++) {
+					const state = readingState(i, activeIndex ?? -1);
+					headingEls[i].classList.toggle('is-read', state === 'read');
+					headingEls[i].classList.toggle('is-due', state === 'due');
+				}
+			}
 
 			this.updateVariantDynamicUI(section, activeIndex, lineMatches.length, activeText);
 		}
@@ -1427,8 +1437,9 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			for (let i = startIdx; i < endIdx; i++) {
 				const file = displayedFiles[i];
 				const isCurrentFile = file.path === currentFilePath;
+				const positionState = isCurrentFile ? 'current' : this.statusClassFor(i, currentFileIndex);
 				const fileContainer = listContainer.createDiv({
-					cls: isCurrentFile ? 'file-container current' : 'file-container'
+					cls: `file-container ${positionState}`.trim()
 				});
 
 				// Inline outlines under the current row are marker targets for the cursor indicator.
@@ -1599,6 +1610,14 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		});
 	}
 
+	// Row status class for the departure board / HUD read states ("harmless elsewhere").
+	// Read/due glyphs are positional inferences under the declared reading-in-order
+	// model (DESIGN.md §3) — position is real data; the glyph states the model.
+	private statusClassFor(position: number, currentIndex: number): string {
+		const state = readingState(position, currentIndex);
+		return state === 'read' ? 'is-read' : state === 'due' ? 'is-due' : (state ?? '');
+	}
+
 	// Rescale the word-bars so the longest chapter always spans the largest bar width.
 	private applyWordBarEntries(): void {
 		const entries = this.wordCountEntries.filter((entry) => entry.barEl !== null && entry.count > 0);
@@ -1760,6 +1779,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 		const MAX_FILES_DISPLAY = this.plugin.settings.maxFilesDisplay; // Use the setting value
 		const displayedFiles = files.slice(0, MAX_FILES_DISPLAY);
+		const currentIndex = files.findIndex((file) => file.path === currentFilePath);
 		const wordsOn = this.plugin.settings.showWordCounts && WORD_COUNT_VARIANTS.has(this.activeVariant);
 
 		for (let i = 0; i < displayedFiles.length; i++) {
@@ -1768,8 +1788,9 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				return false;
 			}
 			const isCurrentFile = file.path === currentFilePath;
+			const positionState = isCurrentFile ? 'current' : this.statusClassFor(i, currentIndex);
 			const fileContainer = listContainer.createDiv({
-				cls: isCurrentFile ? 'file-container current' : 'file-container'
+				cls: `file-container ${positionState}`.trim()
 			});
 			if (isCurrentFile) {
 				fileContainer.dataset.outlineFile = file.path;

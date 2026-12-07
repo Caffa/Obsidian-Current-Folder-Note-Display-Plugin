@@ -1606,16 +1606,6 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     min-height: 36px;
 }
 
-/* Words off: collapse the fixed 52px count column (mirrors word-bars' collapse). */
-.view-content[data-cfn-group="status"][data-cfn-variant="departure-board"][data-cfn-words="off"] .folder-notes-style {
-    grid-template-columns: 32px 1fr;
-}
-
-/* ● HERE occupied the count column; with it collapsed, ride the title column's edge. */
-.view-content[data-cfn-group="status"][data-cfn-variant="departure-board"][data-cfn-words="off"] .file-container.current .folder-notes-style::after {
-    grid-column: 2;
-}
-
 .view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .file-number {
     font-family: var(--cfn-mono);
     font-size: 12px;
@@ -1629,17 +1619,26 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     overflow-wrap: anywhere;
 }
 
-/* Third column: real 'K' word counts. The old READ/DUE strings encoded list
- * position, not real reads — a lie per DESIGN.md law 3 — and are cut. The
- * current row keeps ● HERE (real position) in the column instead; count and
- * HERE don't fit the 52px column together, and position is the board's job. */
-.view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .file-wordcount {
+/* Third-column status: READ / DUE / ● HERE. Read/due glyphs are positional
+ * inferences under the declared reading-in-order model (DESIGN.md §3) —
+ * position is real data; the glyph states the model. The current row's
+ * ● HERE is real position data. */
+.view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .folder-notes-style::after {
     grid-column: 3;
-    justify-self: end;
-    font-family: var(--cfn-mono);
+    font-family: var(--cfn-mono, var(--font-monospace));
     font-size: 11px;
     letter-spacing: 0.08em;
     color: var(--text-faint);
+    text-align: right;
+    justify-self: end;
+}
+
+.view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .file-container.is-read .folder-notes-style::after {
+    content: "READ";
+}
+
+.view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .file-container.is-due .folder-notes-style::after {
+    content: "DUE";
 }
 
 .view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .file-container.current .folder-notes-style {
@@ -1649,17 +1648,8 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
 
 .view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .file-container.current .folder-notes-style::after {
     content: "\25CF HERE";
-    grid-column: 3;
     color: var(--text-accent);
     font-weight: 600;
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    text-align: right;
-    justify-self: end;
-}
-
-.view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .file-container.current .file-wordcount {
-    display: none;
 }
 
 .view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .file-container.current .folder-notes-style::before {
@@ -1836,8 +1826,25 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     padding-left: 28px;
 }
 
-/* Outline position ticks: only the ► (cf-current) remains — the ✓ read / ○ due
- * glyphs encoded list position, not real reads, and were cut (DESIGN.md §8.6). */
+/* Outline ticks: ✓ already read / ○ still due / ► here. Read/due glyphs are
+ * positional inferences under the declared reading-in-order model (DESIGN.md
+ * §3) — position is real data; the glyph states the model. */
+.view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .outline-section .basic-heading.is-read::before {
+    content: "\2713";
+    margin-right: 7px;
+    color: var(--text-faint);
+    font-size: 12px;
+    flex: none;
+}
+
+.view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .outline-section .basic-heading.is-due::before {
+    content: "\25CB";
+    margin-right: 8px;
+    color: var(--text-faint);
+    font-size: 11px;
+    flex: none;
+}
+
 .view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .outline-section .basic-heading.cf-current::before {
     content: "\25BA";
     margin-right: 6px;
@@ -1872,14 +1879,28 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
 
 /* Indicator column + number column, kept separate (DESIGN.md §8.3): every row
  * reserves the leading 24px slot so the mono chapter numbers align down the
- * list. The old ✓/○ read/due glyphs were derived from list position, not real
- * reads, and are cut (§8.6 honesty law). Only the current row fills the slot —
- * the halo dot is real position data. */
+ * list. The ✓ read / ○ due glyphs that fill the slot are positional inferences
+ * under the declared reading-in-order model (DESIGN.md §3) — position is real
+ * data; the glyph states the model. The current row's halo dot is real position. */
 .view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .folder-notes-style::before {
     content: "";
     flex: none;
     width: 18px;
     margin-right: 6px;
+}
+
+.view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .file-container.is-read .folder-notes-style::before {
+    content: "\2713";
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--interactive-accent) 20%, transparent);
+    color: var(--text-accent);
+    font-size: 10px;
 }
 
 .view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .file-container.current .folder-notes-style::before {
@@ -1889,6 +1910,15 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     border-radius: 50%;
     background: var(--interactive-accent);
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--interactive-accent) 18%, transparent);
+}
+
+.view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .file-container.is-due .folder-notes-style::before {
+    content: "";
+    width: 18px;
+    height: 18px;
+    border: 1.5px solid var(--text-faint);
+    border-radius: 50%;
+    background: transparent;
 }
 
 .view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .file-number {
@@ -1942,6 +1972,14 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     font-size: 13px;
     color: var(--text-muted);
     padding-left: 40px;
+}
+
+.view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .file-container.current .basic-heading.is-read::before {
+    content: "\2713";
+    margin-right: 7px;
+    color: var(--text-faint);
+    font-size: 12px;
+    flex: none;
 }
 
 .view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .file-container.current .basic-heading.cf-current::before {

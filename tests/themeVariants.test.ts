@@ -7,6 +7,7 @@ import {
 	computeSectionLengths,
 	computeWaveBars,
 	pad2,
+	readingState,
 	resolveThemeVariant,
 	toRoman,
 	waveNeedlePct,
@@ -73,10 +74,10 @@ describe('resolveThemeVariant', () => {
 
 describe('word-count gating', () => {
 	it('covers exactly the themes that display counts', () => {
-		for (const variant of ['word-bars', 'book-plates', 'departure-board', 're-hud', 'scrub-reader', 'tracklist']) {
+		for (const variant of ['word-bars', 'book-plates', 're-hud', 'scrub-reader', 'tracklist']) {
 			assert.ok(WORD_COUNT_VARIANTS.has(variant as any), variant);
 		}
-		for (const variant of ['classic', 'leader-dots', 'flat-deck', 'reading-player', 'edge-tabs', 'swiss-index', 'ink-vermilion']) {
+		for (const variant of ['classic', 'leader-dots', 'flat-deck', 'departure-board', 'reading-player', 'edge-tabs', 'swiss-index', 'ink-vermilion']) {
 			assert.ok(!WORD_COUNT_VARIANTS.has(variant as any), variant);
 		}
 	});
@@ -213,6 +214,29 @@ describe('waveNeedlePct', () => {
 		assert.strictEqual(waveNeedlePct([50, 50], 1), 50);
 		assert.strictEqual(waveNeedlePct([50, 50], 2), 100);
 		assert.strictEqual(waveNeedlePct([], 3), 50);
+	});
+});
+
+describe('readingState', () => {
+	it('files before the current are read, after are due (reading-in-order model)', () => {
+		assert.strictEqual(readingState(0, 3), 'read');
+		assert.strictEqual(readingState(2, 3), 'read');
+		assert.strictEqual(readingState(4, 3), 'due');
+		assert.strictEqual(readingState(9, 3), 'due');
+	});
+
+	it('the current index is here — neither read nor due', () => {
+		assert.strictEqual(readingState(3, 3), 'current');
+		assert.strictEqual(readingState(0, 0), 'current');
+	});
+
+	it('no current file (-1) yields null — nothing states a model without a position', () => {
+		assert.strictEqual(readingState(0, -1), null);
+		assert.strictEqual(readingState(5, -1), null);
+	});
+
+	it('out-of-range indices yield null', () => {
+		assert.strictEqual(readingState(-1, 3), null);
 	});
 });
 

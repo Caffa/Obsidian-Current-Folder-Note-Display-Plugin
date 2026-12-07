@@ -80,8 +80,25 @@ export function resolveThemeVariant(group: CfnThemeGroup, variantIndex: number, 
 
 /** Themes whose rows show word-count chips/bars/tags. */
 export const WORD_COUNT_VARIANTS: ReadonlySet<CfnVariantName> = new Set([
-	'word-bars', 'book-plates', 'departure-board', 're-hud', 'scrub-reader', 'tracklist',
+	'word-bars', 'book-plates', 're-hud', 'scrub-reader', 'tracklist',
 ]);
+
+export type CfnReadingState = 'read' | 'due' | 'current';
+
+/**
+ * Read/due glyphs are positional inferences under the declared reading-in-order
+ * model (DESIGN.md §3): she reads chapters in order, so every file BEFORE the
+ * current one is read, the current file is here, and later files are due.
+ * Position is real data; the glyph states the model — not measured reads.
+ * Returns null when there is no current file (currentIndex < 0) or the index is
+ * out of range (< 0), so no glyph is rendered at all.
+ */
+export function readingState(index: number, currentIndex: number): CfnReadingState | null {
+	if (currentIndex < 0 || index < 0) return null;
+	if (index < currentIndex) return 'read';
+	if (index === currentIndex) return 'current';
+	return 'due';
+}
 
 /**
  * Chapter number for `.file-number`: the first digit run in the basename that is NOT
