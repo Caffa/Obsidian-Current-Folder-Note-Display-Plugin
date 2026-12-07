@@ -15,19 +15,27 @@ Regenerate an icon with: ./scripts/generate-blueprint-icons.sh --slug <slug> --f
 title: Current Folder Notes
 one_liner: An Obsidian plugin that turns the current folder into a sidebar pane — chapter-sorted notes, filters, and a live outline of headings.
 status: active
-updated: 2026-12-06
+updated: 2026-12-08
 discord_channel: https://discord.com/channels/1486966847810043924/1518184763599491112
 ---
 
 ## Where it stands
 
-- Obsidian plugin ("Current Folder Notes Pane"): a sidebar pane listing the current folder's notes sorted by chapter number, with include/exclude filters, Title Case titles, subfolder support, backlinks fallback sections, and a note outline.
-- Grouped theme system: 6 groups chosen from a footer "Theme:" button and cycled with "⟳ Style n/m" — classic (pre-feature look restored verbatim), typographic (auto dark word-bars / light leader-dots, follows vault theme), numeral hero (book plates / flat deck), status (departure board / reading-log HUD), position first (reading-player scrubber / scrub reader with waveform), identity (tracklist / ink-vermilion / edge-tabs in dark vaults, swiss-index in light).
-- Settings: `themeGroup`, `themeVariantIndex`, `headingMarker` (underline/scribble), `showWordCounts`. Word counts run through the read queue + LRU cache; chapter numbers split into file-number/file-title spans (number-stripped titles); position indicators are independent of `highlightCurrentHeading` (the outline cursor marker, with its resolver in the pure `currentHeading.ts` module, its own node:test suite, and MAX_HEADINGS=100).
-- All colors are Obsidian vault variables — zero hardcoded palette hexes, one rgba black shadow. styles.css exceeds the 500-line rule by documented exception (Obsidian requires a single styles.css).
-- Tests: 30/30 node --test in `tests/themeVariants.test.ts` plus the existing suite; tsc and esbuild clean. Deployed (main.js/manifest.json/styles.css trio, checksum parity verified) to the Novel-Writing vault; `main.js.bak-pre-feature` backup exists; `data.json` untouched. Known gaps: no live-Obsidian visual verification beyond the user's first feedback round; waveform heights approximate section lengths; departure-board/tracklist tags derive from list position.
+- Obsidian plugin ("Current Folder Notes Pane"): a sidebar pane listing the current folder's notes sorted by chapter number, with include/exclude filters, Title Case titles, subfolder support, backlinks fallback sections, and a live outline of headings that tracks the editor cursor.
+- The theme system now answers to a written constitution, `DESIGN.md`, which sits alongside the code as a source of truth: hybrid shape (a utility shelf doing a job + a mood shelf kept for character), one-sentence constraint per theme, a device registry, an interaction-skeleton contract, a movement lineage table, and a 5-question review checklist. The v1 fix queue in it is fully landed.
+- Roster: 6 numbered themes — typographic (Read: word-bars/leader-dots), a single numeral cross on book plates (Scan; the book-plates × flat-deck merge), Status as a departure-board + re-hud pair (Monitor), scrub-reader (Navigate), mood themes tracklist and ink-vermilion — plus `classic`, a frozen pre-feature snapshot exempt from the budgets, verified pixel-true via a computed-style harness. Archived: reading-player, edge-tabs, swiss-index, flat-deck (−679 lines, dead CSS/TS purged).
+- The honesty law carries: every displayed number/status is real panel data — the re-hud shows real "CHAPTER n OF m" progress instead of a fake XP bar, the departure board's READ/DUE became real word counts, unnumbered files get a real ◆ (never a padded position), the chapter heuristic is date/timestamp-guarded, and TRACK/PART labels agree with row numbers. Settings: `themeGroup` (default `typographic`), `themeVariantIndex`, `headingMarker`, `showWordCounts`.
+- Tests: 36/36 node --test; tsc and esbuild clean. Deployed to the Novel-Writing vault (data.json untouched). Open v3 follow-ups named in DESIGN.md: a real read-tracking feature behind the progress indicators, typographic-variant convergence on one language, and live visual QA of re-hud/board alignment on real novel content. styles.css remains a documented exception to the 500-line rule.
 
 ## Log
+
+### 2026-12-08 — DESIGN.md constitution; roster consolidated, dishonest indicators fixed
+
+Drafted `DESIGN.md` v1 — the theme constitution: hybrid shape (utility shelf + mood shelf), the 6-theme roster, 5 budgets (palette, device registry, honesty, one current treatment, restraint test), the skeleton contract, a movement lineage table, and a review checklist. Consolidated the roster around it: the book-plates × flat-deck cross merged into one numeral variant, the re-hud's fake XP bar replaced with honest indicators and real "CHAPTER n OF m" progress, the departure board's READ/DUE swapped for real word counts, unnumbered files given a real ◆, and reading-player, edge-tabs, swiss-index and flat-deck archived (−679 lines; dead CSS/TS purged, --cfn-mono defined once, settings copy derived from WORD_COUNT_VARIANTS). An addendum pass fixed date-safe chapter numbers and TRACK/PART label agreement. Classic's pixel regression was caught and repaired first, verified with a computed-style harness. Tests grew 33→36, all green; build clean; deployed to the Novel-Writing vault (data.json untouched).
+
+Next: v3 follow-ups — a real read-tracking feature behind the indicators, typographic-variant convergence, live visual QA in Obsidian.
+
+https://discord.com/channels/1486966847810043924/1579399183905849467
 
 ### 2026-12-06 — Grouped theme system: 6 groups, 12 variants
 
