@@ -13,6 +13,7 @@
  *      status              : departure-board / re-hud
  *      position            : scrub-reader (single variant)
  *      identity            : tracklist / ink-vermilion (mode-independent)
+ * 7. Mobile touch adaptation (body.is-mobile) — tap floors + font ramp, hover wraps (see EOF)
  *
  * Variant DOM contract (main.ts): view content carries data-cfn-group, data-cfn-variant,
  * data-cfn-marker and data-cfn-words; rows use .file-number / .file-title spans plus
@@ -701,11 +702,14 @@
 }
 
 /* Hover affordance everywhere (borderless themes still visibly react) */
-.view-content[data-cfn-group] .folder-notes-style:hover,
-.view-content[data-cfn-group] .basic-heading:hover,
-.view-content[data-cfn-group] .nav-link:hover,
-.view-content[data-cfn-group] .outline-section .basic-heading:hover {
-    background: var(--background-modifier-hover);
+@media (hover: hover) {
+    /* touch: no sticky row fill */
+    .view-content[data-cfn-group] .folder-notes-style:hover,
+    .view-content[data-cfn-group] .basic-heading:hover,
+    .view-content[data-cfn-group] .nav-link:hover,
+    .view-content[data-cfn-group] .outline-section .basic-heading:hover {
+        background: var(--background-modifier-hover);
+    }
 }
 
 /* Word count chips / bars / tags (created in main.ts when data-cfn-words="on") */
@@ -789,10 +793,13 @@
     transition: color 0.1s ease, border-color 0.1s ease, background-color 0.1s ease;
 }
 
-.cfn-control-pill:hover {
-    color: var(--text-accent);
-    border-color: var(--background-modifier-border-hover);
-    background: var(--background-modifier-hover);
+@media (hover: hover) {
+    /* touch: no sticky row fill */
+    .cfn-control-pill:hover {
+        color: var(--text-accent);
+        border-color: var(--background-modifier-border-hover);
+        background: var(--background-modifier-hover);
+    }
 }
 
 /* ============================================================
@@ -2445,3 +2452,234 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
     padding-left: 22px;
 }
 
+
+/* ============================================================
+ * 7. Mobile touch adaptation (body.is-mobile)
+ *    Scope: Obsidian sets body.is-mobile in the mobile app only;
+ *    desktop cascade is untouched by construction (every rule
+ *    below is prefixed body.is-mobile and this section is last).
+ *    Specificity: the prefix adds +1 class over every desktop
+ *    twin; anchors carrying extra class-levels (body.theme-dark/
+ *    light typographic prefixes, .current, .compact-mode,
+ *    decorated variants) are mirrored with their full chains.
+ *    Hover fills for touch live only under a hover-capable media query
+ *    (wrapped at their original sites). *    (wrapped at their original sites).
+ *    DESIGN.md §4 amendment: skeleton owns platform tap floors.
+ *    DESIGN.md §7 ruling: floors apply to classic on touch
+ *    platforms only; desktop replica guarantee unchanged.
+ * ============================================================ */
+
+/* (a) Generic — applies to every variant via the skeleton floor. */
+body.is-mobile .view-content[data-cfn-group] .folder-notes-style {
+    min-height: 44px;
+    font-size: 15.5px;
+}
+body.is-mobile .view-content[data-cfn-group] .basic-heading {
+    min-height: 40px;
+    padding: 11px 6px;
+    box-sizing: border-box;
+    font-size: 14px;
+}
+body.is-mobile .view-content[data-cfn-group] .basic-heading.heading-level-2,
+body.is-mobile .view-content[data-cfn-group] .basic-heading.heading-level-3 {
+    font-size: 14px;
+}
+body.is-mobile .view-content[data-cfn-group] .nav-link {
+    min-height: 44px;
+    font-size: 13.5px;
+}
+body.is-mobile .view-content[data-cfn-group] .nav-title {
+    font-size: 13.5px;
+}
+body.is-mobile .view-content[data-cfn-group] .outline-section .folder-section-header,
+body.is-mobile .view-content[data-cfn-group] .notes-flat-list .folder-section-header {
+    font-size: 11.5px;
+}
+body.is-mobile .view-content[data-cfn-group] .file-count,
+body.is-mobile .view-content[data-cfn-group] .file-wordcount {
+    font-size: 11.5px;
+}
+body.is-mobile .cfn-control-pill {
+    min-height: 44px;
+    font-size: 13.5px;
+    display: inline-flex;
+    align-items: center;
+}
+/* 10px sweep: generic-covered chips/headers above; internal labels below. */
+body.is-mobile .nav-direction {
+    font-size: 11.5px;
+}
+body.is-mobile .view-content[data-cfn-group="classic"] .nav-direction {
+    font-size: 11.5px;
+}
+body.is-mobile .view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .board-overline {
+    font-size: 11.5px;
+}
+body.is-mobile .view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .ya-label {
+    font-size: 11.5px;
+}
+body.is-mobile .view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .current-note-title::before {
+    font-size: 11.5px;
+}
+body.is-mobile .view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .hud-progress-caption {
+    font-size: 11.5px;
+}
+body.is-mobile .view-content[data-cfn-group="identity"][data-cfn-variant="tracklist"] .track-label {
+    font-size: 11.5px;
+}
+body.is-mobile .view-content[data-cfn-group="identity"][data-cfn-variant="ink-vermilion"] .ink-colophon {
+    font-size: 11.5px;
+}
+
+/* (b) Variant mirrors — anchors with extra class-levels. */
+
+/* typographic (twins, dark + light) */
+body.theme-dark.is-mobile .view-content[data-cfn-group="typographic"] .file-container .folder-notes-style {
+    min-height: 44px;
+    font-size: 15.5px;
+}
+body.theme-light.is-mobile .view-content[data-cfn-group="typographic"] .file-container .folder-notes-style {
+    min-height: 44px;
+    font-size: 15.5px;
+}
+body.theme-dark.is-mobile .view-content[data-cfn-group="typographic"] .basic-heading {
+    min-height: 40px;
+    font-size: 14px;
+}
+body.theme-light.is-mobile .view-content[data-cfn-group="typographic"] .basic-heading {
+    min-height: 40px;
+    font-size: 14px;
+}
+body.theme-dark.is-mobile .view-content[data-cfn-group="typographic"] .file-container.current .basic-heading {
+    min-height: 40px;
+    font-size: 14px;
+}
+body.theme-light.is-mobile .view-content[data-cfn-group="typographic"] .file-container.current .basic-heading {
+    min-height: 40px;
+    font-size: 14px;
+}
+
+/* numeral: book-plates */
+body.is-mobile .view-content[data-cfn-group="numeral"][data-cfn-variant="book-plates"] .basic-heading {
+    min-height: 40px;
+    font-size: 14px;
+}
+body.is-mobile .view-content[data-cfn-group="numeral"][data-cfn-variant="book-plates"] .file-container.current .basic-heading {
+    min-height: 40px;
+    font-size: 14px;
+}
+
+/* status: departure-board */
+body.is-mobile .view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .file-container {
+    min-height: 44px;
+}
+body.is-mobile .view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .folder-notes-style {
+    min-height: 44px;
+}
+body.is-mobile .view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .file-container.current .folder-notes-style {
+    min-height: 44px;
+}
+body.is-mobile .view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .outline-section .basic-heading {
+    min-height: 40px;
+    font-size: 14px;
+}
+body.is-mobile .view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .file-container.current .basic-heading {
+    min-height: 40px;
+    font-size: 14px;
+}
+body.is-mobile .view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .ya-trail {
+    font-size: 14px;
+}
+body.is-mobile .view-content[data-cfn-group="status"][data-cfn-variant="departure-board"] .ya-current {
+    font-size: 14px;
+}
+
+/* status: re-hud diamonds: visual 32x32 + body.is-mobile hit pad (axis-aligned 44). */
+body.is-mobile .view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .nav-link {
+    min-height: 0;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    position: relative;
+}
+body.is-mobile .view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .nav-link::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+    transform: rotate(-45deg);
+    background: transparent;
+}
+body.is-mobile .view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .outline-section .basic-heading {
+    min-height: 40px;
+    font-size: 14px;
+}
+body.is-mobile .view-content[data-cfn-group="status"][data-cfn-variant="re-hud"] .file-container.current .basic-heading {
+    min-height: 40px;
+    font-size: 14px;
+}
+
+/* position: scrub-reader wave-pad (6px total pad; pitch ceiling) + pos-btn + pos-row. */
+body.is-mobile .view-content[data-cfn-group="position"][data-cfn-variant="scrub-reader"] .wave-strip i {
+    padding: 12px 2px;
+    margin: -12px -2px;
+}
+body.is-mobile .view-content[data-cfn-group="position"][data-cfn-variant="scrub-reader"] .pos-btn {
+    width: 44px;
+    height: 44px;
+    font-size: 13.5px;
+}
+body.is-mobile .view-content[data-cfn-group="position"][data-cfn-variant="scrub-reader"] .pos-row {
+    min-height: 44px;
+}
+body.is-mobile .view-content[data-cfn-group="position"][data-cfn-variant="scrub-reader"] .pos-seg.is-current {
+    font-size: 13.5px;
+}
+body.is-mobile .view-content[data-cfn-group="position"][data-cfn-variant="scrub-reader"] .file-container.current .basic-heading {
+    min-height: 40px;
+    font-size: 14px;
+}
+
+/* identity: tracklist + ink-vermilion */
+body.is-mobile .view-content[data-cfn-group="identity"][data-cfn-variant="tracklist"] .basic-heading {
+    min-height: 40px;
+    font-size: 14px;
+}
+body.is-mobile .view-content[data-cfn-group="identity"][data-cfn-variant="tracklist"] .file-container.current .basic-heading {
+    min-height: 40px;
+    font-size: 14px;
+}
+body.is-mobile .view-content[data-cfn-group="identity"][data-cfn-variant="ink-vermilion"] .basic-heading {
+    min-height: 40px;
+    font-size: 14px;
+}
+body.is-mobile .view-content[data-cfn-group="identity"][data-cfn-variant="ink-vermilion"] .file-container.current .basic-heading {
+    min-height: 40px;
+    font-size: 14px;
+}
+
+/* classic on touch platforms only: floors bumped, display modes kept. */
+body.is-mobile .view-content[data-cfn-group="classic"] .nav-link {
+    min-height: 44px;
+}
+body.is-mobile .view-content[data-cfn-group="classic"] .folder-notes-style {
+    min-height: 44px;
+    padding: 12px 6px;
+    font-size: 15.5px;
+}
+body.is-mobile .view-content[data-cfn-group="classic"].compact-mode .folder-notes-style {
+    min-height: 40px;
+    padding: 10px 4px;
+    font-size: 14px;
+}
+body.is-mobile .view-content[data-cfn-group="classic"] .basic-heading {
+    min-height: 40px;
+    padding: 11px 6px;
+    font-size: 14px;
+}
+body.is-mobile .view-content[data-cfn-group="classic"].compact-mode .basic-heading {
+    min-height: 36px;
+    padding: 6px 4px;
+    font-size: 13px;
+}
+
+/* classic-ruling: floors apply to classic on touch platforms only; desktop replica guarantee unchanged */
