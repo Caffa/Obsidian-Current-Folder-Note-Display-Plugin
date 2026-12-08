@@ -16,26 +16,22 @@ describe('mobile touch scope', () => {
         const idx = css.lastIndexOf(header);
         assert.ok(idx !== -1, 'section 7 header missing');
         const rest = css.slice(idx);
-        const lines = rest.split(/\r?\n/);
-        const selectorLine = (line: string) => {
-            const t = line.trim();
-            if (!t || t.startsWith('/*') || t.startsWith('*') || t === '{' || t === '}') return false;
-            if (t.endsWith(';')) return false;
-            return t.endsWith('{');
-        };
-        for (const line of lines) {
-            if (!selectorLine(line)) continue;
-            const t = line.trim();
-            assert.ok(
-                /^body\.is-mobile\b/.test(t) || /^body\.theme-[\w-]+\.is-mobile\b/.test(t),
-                `unprefixed selector in section 7: ${t}`
-            );
+        const stripped = rest.replace(/\/\*[\s\S]*?\*\//g, '');
+        const matches = stripped.match(/[^{}\/]+\{/g) || [];
+        assert.ok(matches.length > 0, 'no rules found in section 7');
+        for (const match of matches) {
+            const selector = match.replace(/\{$/, '').trim();
+            if (!selector) continue;
+            for (const seg of selector.split(',')) {
+                const s = seg.trim();
+                if (!s) continue;
+                assert.ok(
+                    /^body\.is-mobile\b/.test(s) || /^body\.theme-[\w-]+\.is-mobile\b/.test(s),
+                    `unprefixed selector in section 7: ${s}`
+                );
+            }
         }
 
-        assert.ok(
-            css.includes('DESIGN.md §7 ruling') ||
-            css.includes('classic-ruling') ||
-            css.includes('floors apply to classic on touch')
-        );
+        assert.ok(css.includes('classic-ruling: floors apply to classic on touch platforms only'));
     });
 });

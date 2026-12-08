@@ -55,6 +55,7 @@ Archived in v1: `reading-player`, `book-plates` (merged into Numeral cross), `ed
 ## 4. Skeleton contract
 
 The skeleton (styles.css section 2) owns, and no theme may fight it: role-named tokens (`--cfn-border/-text/-muted/-faint/-accent/-accent-text` — roles, never hues), tap floors, hover affordance, panel padding, control bar, nav-pill base, fallback states, **and the platform touch floors (styles.css §7, scoped body.is-mobile) — themes may not fight the mobile floors on touch platforms**.
+
 A theme may redefine exactly these slots: row layout · heading treatment · number treatment · current-state treatment · section-header treatment · **one** decorative device. Anything outside these slots is skeleton territory.
 
 ## 5. Budgets (the laws)
@@ -78,7 +79,8 @@ Utility themes may borrow movement *discipline* (neubrutalism's "borders are str
 
 ## 7. Classic
 
-`classic` is a frozen compatibility snapshot of the pre-feature panel, exempt from budgets. **Regression fixed** (`caacf1e`): the replica had drifted — the old renderer's `<p>` margins carried the row rhythm, and skeleton rules leaked heading font sizes and weights. Metrics restored and verified pixel-identical via a computed-style harness; classic stays frozen and exempt. **Mobile ruling (Dec 2026):** the body.is-mobile touch floors and font ramp apply to classic on touch platforms only — the manifest ships to phones, and a 1px/4px replica is untappable; the desktop pixel-identical guarantee and its computed-style verification are unchanged and remain desktop-scoped. (The legacy .bigger-text setting stays desktop-only and is unchanged.)
+`classic` is a frozen compatibility snapshot of the pre-feature panel, exempt from budgets. **Regression fixed** (`caacf1e`): the replica had drifted — the old renderer's `<p>` margins carried the row rhythm, and skeleton rules leaked heading font sizes and weights. Metrics restored and verified pixel-identical via a computed-style harness; classic stays frozen and exempt. **Mobile ruling (Dec 2026):** the body.is-mobile touch floors and font ramp apply to classic on touch platforms only — the manifest ships to phones, and a 1px/4px replica is untappable; the desktop pixel-identical guarantee and its computed-style verification are unchanged and remain desktop-scoped. (The legacy .bigger-text em multipliers are out-ranked by the mobile px ramp; the setting itself is unchanged.)
+
 ## 8. Fix queue (v1 → v2) — all landed
 
 1. **Classic regression** — done (`caacf1e`, computed-style verified).

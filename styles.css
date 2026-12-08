@@ -3,10 +3,11 @@
  * STRUCTURE
  * 1. Base & structural styles (density + bigger-text apply on top)
  * 2. Grouped theme skeleton — vault-variable tokens, interactability pass (min sizes,
- *    type ramp, hover affordance), bottom control bar
+ *    type ramp, hover affordance)
  * 3. Active-heading markers (settings: headingMarker)
- * 4. Classic group — scoped replica of the pre-feature look (git 1091293 base styles)
- * 5. Variant theme blocks — 9 scopes, ALL on vault variables (panel transparent):
+ * 4. Bottom control bar (style + group cycling)
+ * 5. Classic group — scoped replica of the pre-feature look (git 1091293 base styles)
+ * 6. Variant theme blocks — 9 scopes, ALL on vault variables (panel transparent):
  *      classic             : restores the original design (single variant, no style cycle)
  *      typographic         : word-bars (body.theme-dark) / leader-dots (body.theme-light)
  *      numeral             : book-plates (the plates × deck cross, single variant)
@@ -2463,7 +2464,7 @@ body.theme-light .view-content[data-cfn-group="typographic"] .file-container.cur
  *    light typographic prefixes, .current, .compact-mode,
  *    decorated variants) are mirrored with their full chains.
  *    Hover fills for touch live only under a hover-capable media query
- *    (wrapped at their original sites). *    (wrapped at their original sites).
+ *    (wrapped at their original sites).
  *    DESIGN.md §4 amendment: skeleton owns platform tap floors.
  *    DESIGN.md §7 ruling: floors apply to classic on touch
  *    platforms only; desktop replica guarantee unchanged.
@@ -2506,7 +2507,7 @@ body.is-mobile .cfn-control-pill {
     align-items: center;
 }
 /* 10px sweep: generic-covered chips/headers above; internal labels below. */
-body.is-mobile .nav-direction {
+body.is-mobile .view-content[data-cfn-group] .nav-direction {
     font-size: 11.5px;
 }
 body.is-mobile .view-content[data-cfn-group="classic"] .nav-direction {
@@ -2677,9 +2678,9 @@ body.is-mobile .view-content[data-cfn-group="classic"] .basic-heading {
     font-size: 14px;
 }
 body.is-mobile .view-content[data-cfn-group="classic"].compact-mode .basic-heading {
-    min-height: 36px;
-    padding: 6px 4px;
-    font-size: 13px;
+    min-height: 40px;
+    padding: 10px 4px;
+    font-size: 14px;
 }
 
 /* classic-ruling: floors apply to classic on touch platforms only; desktop replica guarantee unchanged */
