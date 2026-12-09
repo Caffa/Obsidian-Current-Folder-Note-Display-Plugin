@@ -18,7 +18,7 @@ import {
 import { EditorView } from '@codemirror/view';
 
 import { claimOrUseHeadingCore, getHeadingCoreApi, HEADING_CORE_UPDATED } from './headingCore';
-import { findCurrentHeadingLine } from './currentHeading';
+import { findCurrentHeadingLine, findCurrentHeadingIndexByScroll, createScrollThrottle } from './currentHeading';
 import {
 	boardTitle,
 	fileDisplayTitle,
@@ -96,10 +96,55 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 	/** Path of the file the last 'file-open' event opened — in-panel jumps re-open the
 	 * same note and must not trigger a full panel rebuild (the wave strip would flash). */
 	private lastOpenedPath: string | null = null;
+	editorScrollTarget: { el: HTMLElement; handler: { call: () => void; cancel: () => void } } | null = null;
 	outlineViews = new Set<CurrentFolderNotesDisplayView>();
 
 	registerOutlineView(view: CurrentFolderNotesDisplayView): void { this.outlineViews.add(view); }
 	unregisterOutlineView(view: CurrentFolderNotesDisplayView): void { this.outlineViews.delete(view); }
+
+	private resolveMarkdownView(filePath: string | null): MarkdownView | null {
+		const active = this.app.workspace.getActiveViewOfType(MarkdownView);
+		if (active && (!filePath || active.file?.path === filePath)) return active;
+		const leaves = this.app.workspace.getLeavesOfType('markdown');
+		for (const leaf of leaves) {
+			const v = leaf.view;
+			if (v instanceof MarkdownView && v.file && (filePath === null || v.file.path === filePath)) return v;
+		}
+		// fallback: first markdown view with a file
+		for (const leaf of leaves) {
+			const v = leaf.view;
+			if (v instanceof MarkdownView && v.file) return v;
+		}
+		return null;
+	}
+
+	attachEditorScrollTracking(): void {
+		// On mobile the outline drawer may be the focused leaf, so getActiveViewOfType
+		// can be null — fall back to scanning markdown leaves (prefer the outlined file).
+		const activeFile = this.app.workspace.getActiveFile();
+		const targetPath = activeFile?.path ?? null;
+		const md = this.app.workspace.getActiveViewOfType(MarkdownView) ?? this.resolveMarkdownView(targetPath);
+		const el = md?.contentEl ?? null;
+		if (!el) {
+			this.detachEditorScrollTracking();
+			return;
+		}
+		if (this.editorScrollTarget?.el === el) return;
+		this.detachEditorScrollTracking();
+		const handler = createScrollThrottle(50, () => {
+			for (const view of this.outlineViews) view.applyCurrentHeadingIndicator();
+		});
+		el.addEventListener('scroll', handler.call, { capture: true, passive: true });
+		this.editorScrollTarget = { el, handler };
+	}
+
+	detachEditorScrollTracking(): void {
+		const t = this.editorScrollTarget;
+		if (!t) return;
+		t.handler.cancel();
+		t.el.removeEventListener('scroll', t.handler.call, true);
+		this.editorScrollTarget = null;
+	}
 
 	fileChangeHandler(file: TFile) {
 		if (file instanceof TFile) {
@@ -184,6 +229,8 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 
 		// Use debounced refresh for all file events
 		this.registerEvent(this.app.workspace.on('file-open', (file) => {
+			// tracker must sync even when the panel rebuild is skipped
+			this.attachEditorScrollTracking();
 			// In-panel jumps (outline rows, wave bars) re-open the note that
 			// is already active. Rebuilding the whole panel for those made the scrub-reader
 			// wave strip flash placeholder→real bars on every click; the cursor indicator
@@ -203,6 +250,9 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 			if (!this.app.workspace.getActiveFile()) return;
 			for (const view of this.outlineViews) view.applyCurrentHeadingIndicator();
 		}));
+
+		this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.attachEditorScrollTracking()));
+		this.registerEvent(this.app.workspace.on('layout-change', () => this.attachEditorScrollTracking()));
 
 		// Start the periodic auto-refresh timer based on the user setting
 		this.setupAutoRefresh();
@@ -263,6 +313,9 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 		} catch (error) {
 			console.warn('[CFN] heading core listener cleanup failed:', error);
 		}
+
+		// Detach viewport scroll tracking for headings
+		this.detachEditorScrollTracking();
 
 		// Release shared heading core ownership if we held it
 		try {
@@ -586,6 +639,8 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		this.plugin.registerOutlineView(this);
 
 		await this.displayNotesInCurrentFolder();
+
+		this.plugin.attachEditorScrollTracking();
 
 		this.registerEvent(this.app.metadataCache.on('changed', (file, _data, cache) => {
 			if (file.path !== this.outlineFilePath || !this.outlineVisible) return;
@@ -1099,6 +1154,61 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		return md ? md.editor.getCursor('head').line : null;
 	}
 
+	private resolveScrollHeadingLine(filePath: string): number | null {
+		const activeFile = this.app.workspace.getActiveFile();
+		if (filePath !== activeFile?.path) return null;
+
+		// Resolve the markdown view even when the drawer is the focused leaf (mobile).
+		let md = this.app.workspace.getActiveViewOfType(MarkdownView);
+		if (!md || md.file?.path !== filePath) {
+			const leaves = this.app.workspace.getLeavesOfType('markdown');
+			for (const leaf of leaves) {
+				const v = leaf.view;
+				if (v instanceof MarkdownView && v.file?.path === filePath) { md = v; break; }
+			}
+		}
+		if (!md || md.file?.path !== filePath) return null;
+
+		const file = md.file as TFile;
+		const headings = (this.plugin ? (getHeadingCoreApi()?.getRawHeadings(file) ?? (this.app.metadataCache.getFileCache(file)?.headings ?? [])) : (this.app.metadataCache.getFileCache(file)?.headings ?? []));
+		if (!headings || headings.length === 0) return null;
+
+		let scroller: HTMLElement | null = null;
+		const isPreview = (md as any).currentMode?.type === 'preview';
+		let cm: { scrollDOM?: HTMLElement; lineBlockAt?: (pos: number) => { top: number } } | null = null;
+
+		if (!isPreview) {
+			cm = (md.editor as unknown as { cm?: { scrollDOM?: HTMLElement; lineBlockAt?: (pos: number) => { top: number } } })?.cm ?? null;
+			scroller = (cm?.scrollDOM as HTMLElement | undefined) ?? (((md as any).editMode?.containerEl)?.querySelector('.cm-scroller') as HTMLElement | null) ?? null;
+		} else {
+			scroller = (((md as any).previewMode?.containerEl) as HTMLElement | undefined) ?? (md.contentEl?.querySelector('.markdown-preview-view') as HTMLElement | null) ?? null;
+		}
+		if (!scroller) return null;
+
+		let offsets: number[] = [];
+		if (!isPreview) {
+			try {
+				const contentOffset = (((md as any).editMode?.containerEl)?.querySelector('.cm-contentContainer') as HTMLElement | null)?.offsetTop || 0;
+				for (const h of headings) {
+					const top = cm?.lineBlockAt?.(h.position.start.offset)?.top;
+					if (top === undefined || top === null) return null;
+					offsets.push(top + contentOffset);
+				}
+			} catch {
+				return null;
+			}
+		} else {
+			const dom = Array.from(scroller.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6'));
+			if (dom.length !== headings.length) return null;
+			const rect = scroller.getBoundingClientRect();
+			offsets = dom.map((el) => el.getBoundingClientRect().top - rect.top + (scroller as HTMLElement).scrollTop);
+		}
+
+		const idx = findCurrentHeadingIndexByScroll(offsets, (scroller as HTMLElement).scrollTop);
+		if (idx < 0) return null;
+		return headings[idx].position?.start?.line ?? null;
+	}
+
 	private clearCurrentHeadingHighlight(): void {
 		for (const el of Array.from(this.contentEl.querySelectorAll<HTMLElement>('.basic-heading.cf-current'))) {
 			el.classList.remove('cf-current');
@@ -1117,7 +1227,9 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		const activeFile = this.app.workspace.getActiveFile();
 		const sections = Array.from(this.contentEl.querySelectorAll<HTMLElement>('.outline-section[data-outline-file]'));
 		for (const section of sections) {
-			const cursorLine: number | null = section.dataset.outlineFile === activeFile?.path ? this.getCurrentCursorLine() : null;
+			const isActive = section.dataset.outlineFile === activeFile?.path;
+			const scrollLine = isActive ? this.resolveScrollHeadingLine(section.dataset.outlineFile ?? '') : null;
+			const cursorLine = isActive && scrollLine === null ? this.getCurrentCursorLine() : null;
 			const headingEls = Array.from(section.querySelectorAll<HTMLElement>('.basic-heading'));
 			const lineMatches = Array.from(section.querySelectorAll<HTMLElement>('.basic-heading[data-line]'))
 				.map(el => ({ line: Number(el.dataset.line), el }));
@@ -1129,7 +1241,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			}
 
 			// Editor lines (Obsidian EditorPosition, 0-based) share the metadataCache scale of data-line, so no conversion.
-			const currentLine = cursorLine === null ? null : findCurrentHeadingLine(lineMatches, cursorLine);
+			const currentLine = scrollLine !== null ? findCurrentHeadingLine(lineMatches, scrollLine) : cursorLine !== null ? findCurrentHeadingLine(lineMatches, cursorLine) : null;
 			if (currentLine !== null) {
 				const match = lineMatches.find(m => m.line === currentLine);
 				if (match) {
@@ -1169,8 +1281,9 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			if (container.dataset.outlineFile !== activeFile?.path) continue;
 			const lineMatches = Array.from(container.querySelectorAll<HTMLElement>('.basic-heading[data-line]'))
 				.map(el => ({ line: Number(el.dataset.line), el }));
-			const cursorLine = this.getCurrentCursorLine();
-			const currentLine = cursorLine === null ? null : findCurrentHeadingLine(lineMatches, cursorLine);
+			const scrollLine = this.resolveScrollHeadingLine(container.dataset.outlineFile ?? '');
+			const cursorLine = scrollLine === null ? this.getCurrentCursorLine() : null;
+			const currentLine = scrollLine !== null ? findCurrentHeadingLine(lineMatches, scrollLine) : cursorLine === null ? null : findCurrentHeadingLine(lineMatches, cursorLine);
 			for (const match of lineMatches) {
 				match.el.classList.toggle('cf-current', markEnabled && currentLine !== null && match.line === currentLine);
 			}
