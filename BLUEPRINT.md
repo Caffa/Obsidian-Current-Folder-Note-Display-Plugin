@@ -29,6 +29,14 @@ discord_channel: https://discord.com/channels/1486966847810043924/15181847635994
 
 ## Log
 
+### 2026-12-09 — Scroll-first current-heading tracking
+
+The outline's current-heading marker was cursor-based only, so it went stale on mobile after swiping/scrolling the editor and didn't refresh on reveal. In 5dce715 it now follows the viewport instead, mirroring the peer plugin obsidian-sticky-headings-no-flicker: pure helpers `findCurrentHeadingIndexByScroll` + `createScrollThrottle` in `currentHeading.ts`, a 50 ms leading-coalesced capture-phase scroll listener on the active MarkdownView's contentEl (re-resolved on active-leaf-change/layout-change, with a markdown leaf-scan fallback so it still works when the outline drawer holds focus on mobile), and per-mode pixel offsets — edit via `cm.lineBlockAt` + `.cm-contentContainer` offsetTop vs scrollDOM.scrollTop, preview via rendered heading rects; the cursor stays as fallback, also on preview count mismatches. The listener detaches on onunload. Tests grew 41→53 (12 new, all green); main.js/manifest.json/styles.css deployed to the Novel-Writing vault (backup existed; data.json untouched); pushed to origin.
+
+Next: fix the stale "cursor is under" settings label, then a manual mobile smoke test.
+
+https://discord.com/channels/1486966847810043924/1580214085730050048
+
 ### 2026-12-08 — Mobile touch floors across the theme system
 
 New styles.css section 7, scoped to Obsidian's `body.is-mobile`, gives touch devices 44px tap floors for file rows, nav pills and control pills (40px for heading rows) and bigger fonts (body 14.5→15.5px), with every variant mirrored — book-plates, departure-board, re-hud 32px diamonds with counter-rotated 44px invisible hit pads, scrub-reader wave pads at the 6px pitch ceiling, pos-btn 44px — and the two skeleton hover-fill blocks wrapped in `@media (hover: hover)` so taps leave no sticky fills. `classic` takes the floors on touch only (DESIGN.md §7 mobile ruling, desktop replica guarantee unchanged), and DESIGN.md gained §4's touch-floor ownership for the skeleton plus a sixth Touch gate in the §9 checklist. A review pass fixed its findings in 382d1dc (nav-direction rule scoped, classic compact headings 40px/14px, tightened `mobileTouchScope` guard test); tests grew 40→41, all green, build clean, and styles.css deployed to the Novel-Writing vault (data.json untouched). Zero main.ts changes.
