@@ -15,7 +15,7 @@ Regenerate an icon with: ./scripts/generate-blueprint-icons.sh --slug <slug> --f
 title: Current Folder Notes
 one_liner: An Obsidian plugin that turns the current folder into a sidebar pane — chapter-sorted notes, filters, and a live outline of headings.
 status: active
-updated: 2026-12-08
+updated: 2026-12-09
 discord_channel: https://discord.com/channels/1486966847810043924/1518184763599491112
 ---
 
