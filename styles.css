@@ -148,12 +148,14 @@
 }
 
 .cfn-settings .setting-item {
-    border-top: none !important;
-    padding-top: 12px !important;
+    /* Obsidian's own .setting-item rules are simple classes; this scoped
+     * (0,2,0) selector out-ranks them, so no !important is needed here. */
+    border-top: none;
+    padding-top: 12px;
 }
 
 .cfn-settings .setting-item-description {
-    font-size: 12px !important;
+    font-size: 12px;
 }
 
 /* Panel container styling */

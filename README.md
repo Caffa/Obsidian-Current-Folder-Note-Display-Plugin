@@ -47,7 +47,7 @@ Perfect for writers organizing a novel project:
 
 ## 💻 Installation
 
-### Community Plugins (Coming Soon)
+### Community Plugins
 1. Open Settings > Community plugins
 2. Click "Browse"
 3. Search for "Current Folder Notes"
@@ -56,7 +56,7 @@ Perfect for writers organizing a novel project:
 
 ### Manual Installation
 
-- Copy over `main.js`, `styles.css`, `manifest.json` to your vault `VaultFolder/.obsidian/plugins/current-folder-notes/`
+- Copy over `main.js`, `styles.css`, `manifest.json` to your vault `VaultFolder/.obsidian/plugins/current-folder-notes-pamphlet/`
 - Restart Obsidian
 - Enable the plugin in Settings > Community plugins
 
