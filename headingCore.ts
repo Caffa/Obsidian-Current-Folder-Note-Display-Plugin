@@ -1,5 +1,5 @@
 import { Plugin, TFile } from 'obsidian';
-import type { App, HeadingCache } from 'obsidian';
+import type { App, EventRef, HeadingCache } from 'obsidian';
 
 export const HEADING_CORE_KEY = '__headingComputeCore';
 export const HEADING_CORE_UPDATED = 'heading-core-updated';
@@ -24,6 +24,12 @@ interface HeadingCoreGlobal {
   ownerId: string;
   priority: number;
   api: HeadingCoreApi;
+}
+
+declare global {
+  interface Window {
+    [HEADING_CORE_KEY]?: HeadingCoreGlobal;
+  }
 }
 
 function isMarkdownFile(file: TFile, app: App): boolean {
@@ -61,11 +67,11 @@ class HeadingCoreOwner {
   private app: App;
   private options: HeadingCoreOwnerOptions;
 
-  private resolveRef: any = null;
-  private createRef: any = null;
-  private deleteRef: any = null;
-  private renameRef: any = null;
-  private modifyRef: any = null;
+  private resolveRef: EventRef | null = null;
+  private createRef: EventRef | null = null;
+  private deleteRef: EventRef | null = null;
+  private renameRef: EventRef | null = null;
+  private modifyRef: EventRef | null = null;
 
   private subscribers: Map<string, Set<(headings: HeadingCache[]) => void>> = new Map();
   private headingCache: Map<string, string> = new Map();
@@ -234,11 +240,11 @@ class HeadingCoreOwner {
   }
 
   release(): void {
-    try { if (this.resolveRef) this.app.metadataCache.offref(this.resolveRef); } catch {}
-    try { if (this.createRef) this.app.vault.offref(this.createRef); } catch {}
-    try { if (this.deleteRef) this.app.vault.offref(this.deleteRef); } catch {}
-    try { if (this.renameRef) this.app.vault.offref(this.renameRef); } catch {}
-    try { if (this.modifyRef) this.app.vault.offref(this.modifyRef); } catch {}
+    try { if (this.resolveRef) this.app.metadataCache.offref(this.resolveRef); } catch { /* offref throws if already detached; nothing left to undo */ }
+    try { if (this.createRef) this.app.vault.offref(this.createRef); } catch { /* offref throws if already detached; nothing left to undo */ }
+    try { if (this.deleteRef) this.app.vault.offref(this.deleteRef); } catch { /* offref throws if already detached; nothing left to undo */ }
+    try { if (this.renameRef) this.app.vault.offref(this.renameRef); } catch { /* offref throws if already detached; nothing left to undo */ }
+    try { if (this.modifyRef) this.app.vault.offref(this.modifyRef); } catch { /* offref throws if already detached; nothing left to undo */ }
 
     this.resolveRef = null;
     this.createRef = null;
@@ -246,9 +252,9 @@ class HeadingCoreOwner {
     this.renameRef = null;
     this.modifyRef = null;
 
-    const global = (window as any)[HEADING_CORE_KEY];
+    const global = window[HEADING_CORE_KEY];
     if (global && global.api === this.api) {
-      delete (window as any)[HEADING_CORE_KEY];
+      delete window[HEADING_CORE_KEY];
       window.dispatchEvent(new CustomEvent(HEADING_CORE_CLAIMED, { detail: { ownerId: null } }));
     }
   }
@@ -260,7 +266,7 @@ export function claimOrUseHeadingCore(
   priority: number,
   options?: HeadingCoreOwnerOptions
 ): { api: HeadingCoreApi; isOwner: boolean } {
-  const existing = (window as any)[HEADING_CORE_KEY] as HeadingCoreGlobal | undefined;
+  const existing = window[HEADING_CORE_KEY];
 
   if (existing && existing.priority < priority && existing.api.ownerId !== pluginId) {
     return { api: existing.api, isOwner: false };
@@ -279,7 +285,7 @@ export function claimOrUseHeadingCore(
   }
 
   const owner = new HeadingCoreOwner(plugin, pluginId, priority, options);
-  (window as any)[HEADING_CORE_KEY] = {
+  window[HEADING_CORE_KEY] = {
     ownerId: pluginId,
     priority,
     api: owner.api,
@@ -293,6 +299,6 @@ export function claimOrUseHeadingCore(
 }
 
 export function getHeadingCoreApi(): HeadingCoreApi | null {
-  const global = (window as any)[HEADING_CORE_KEY] as HeadingCoreGlobal | undefined;
+  const global = window[HEADING_CORE_KEY];
   return global?.api ?? null;
 }

@@ -43,13 +43,13 @@ export function findCurrentHeadingIndexByScroll(offsets: number[], scrollTop: nu
  * first. No requestAnimationFrame. Used for the 50 ms editor scroll tracking.
  */
 export function createScrollThrottle(waitMs: number, fn: () => void): { call: () => void; cancel: () => void } {
-	let timer: ReturnType<typeof setTimeout> | null = null;
+	let timer: number | null = null;
 	let pending = false;
 
 	const call = (): void => {
 		if (timer === null) {
 			fn();
-			timer = setTimeout(() => {
+			timer = window.setTimeout(() => {
 				if (pending) {
 					pending = false;
 					fn();
@@ -63,7 +63,7 @@ export function createScrollThrottle(waitMs: number, fn: () => void): { call: ()
 
 	const cancel = (): void => {
 		if (timer !== null) {
-			clearTimeout(timer);
+			window.clearTimeout(timer);
 			timer = null;
 		}
 		pending = false;

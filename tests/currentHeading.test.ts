@@ -2,6 +2,11 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { findCurrentHeadingLine, findCurrentHeadingIndexByScroll, createScrollThrottle, type HeadingLine } from '../currentHeading.ts';
 
+// The plugin code calls window.setTimeout / window.clearTimeout (popout-safe in
+// Obsidian). Under node:test there is no window, so alias it to globalThis so
+// `t.mock.timers` mock the very same timer functions.
+(globalThis as unknown as { window: unknown }).window = globalThis;
+
 const h = (line: number): HeadingLine => ({ line });
 
 describe('findCurrentHeadingLine', () => {

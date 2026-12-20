@@ -190,7 +190,7 @@ export function computeSectionLengths(content: string, headingLines: number[]): 
 	if (unique.length === 0) return [];
 
 	const lastLine = unique[unique.length - 1];
-	const offsets: number[] = new Array(lastLine + 1);
+	const offsets: number[] = new Array<number>(lastLine + 1);
 	let pos = 0;
 	for (let line = 0; line <= lastLine; line++) {
 		offsets[line] = pos;

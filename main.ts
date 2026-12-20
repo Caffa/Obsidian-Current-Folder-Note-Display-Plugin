@@ -18,6 +18,7 @@ import {
 import { EditorView } from '@codemirror/view';
 
 import { claimOrUseHeadingCore, getHeadingCoreApi, HEADING_CORE_UPDATED } from './headingCore';
+import type { HeadingCoreApi } from './headingCore';
 import { findCurrentHeadingLine, findCurrentHeadingIndexByScroll, createScrollThrottle } from './currentHeading';
 import {
 	boardTitle,
@@ -87,10 +88,18 @@ const DEFAULT_SETTINGS: Partial<CurrentFolderNotesDisplaySettings> = {
 
 const WORD_COUNT_CACHE_MAX = 300;
 
+/** Undocumented MarkdownView members used to locate the scroll container
+ * (currentMode/editMode/previewMode are not part of the public typings). */
+interface MarkdownViewInternals {
+	currentMode?: { type?: string };
+	editMode?: { containerEl?: HTMLElement };
+	previewMode?: { containerEl?: HTMLElement };
+}
+
 export default class CurrentFolderNotesDisplay extends Plugin {
 	settings!: CurrentFolderNotesDisplaySettings;
 	private refreshIntervalId: number | null = null;
-	private headingCore: any = null;
+	private headingCore: HeadingCoreApi | null = null;
 	private headingCoreIsOwner = false;
 	private headingCoreUpdatedListener: (() => void) | null = null;
 	/** Path of the file the last 'file-open' event opened — in-panel jumps re-open the
@@ -192,7 +201,7 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 
 		const intervalMs = intervalMinutes * 60 * 1000;
 		this.refreshIntervalId = window.setInterval(() => {
-			this.refreshView();
+			void this.refreshView();
 		}, intervalMs);
 	}
 
@@ -207,7 +216,7 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 
 		// Add a ribbon icon
 		this.addRibbonIcon('folder', 'Activate folder notes display', () => {
-			this.activateView();
+			void this.activateView();
 		});
 
 		// Add a command to open the view
@@ -215,13 +224,13 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 			id: 'activate-folder-notes-display',
 			name: 'Open Pane',
 			callback: () => {
-				this.activateView();
+				void this.activateView();
 			}
 		});
 
 		// Use Obsidian's built-in debounce helper for better performance
 		const debouncedRefresh = debounce(() => {
-			this.refreshView();
+			void this.refreshView();
 		}, 300, false);
 
 		// Use debounced refresh for all file events
@@ -255,8 +264,8 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 		this.setupAutoRefresh();
 
 		// Pause auto-refresh while Obsidian is in the background; resume on return
-		this.registerDomEvent(document, 'visibilitychange', () => {
-			if (document.hidden) {
+		this.registerDomEvent(activeDocument, 'visibilitychange', () => {
+			if (activeDocument.hidden) {
 				if (this.refreshIntervalId !== null) {
 					window.clearInterval(this.refreshIntervalId);
 					this.refreshIntervalId = null;
@@ -269,14 +278,14 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 		// Adopt or claim the shared heading core.
 		const { api, isOwner } = claimOrUseHeadingCore(this, 'current-folder-notes-pamphlet', 2, {
 			onFileChange: () => {
-				this.refreshView();
+				void this.refreshView();
 			},
 		});
 		this.headingCore = api;
 		this.headingCoreIsOwner = isOwner;
 		// Refresh view when any owner publishes heading updates
 		this.headingCoreUpdatedListener = () => {
-			this.refreshView();
+			void this.refreshView();
 		};
 		window.addEventListener(HEADING_CORE_UPDATED, this.headingCoreUpdatedListener);
 
@@ -288,12 +297,11 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 		const themeObserver = new MutationObserver(debounce(() => {
 			void this.refreshView();
 		}, 100, true));
-		themeObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+		themeObserver.observe(activeDocument.body, { attributes: true, attributeFilter: ['class'] });
 		this.register(() => themeObserver.disconnect());
 	}
 
-	async onunload() {
-		console.log('unloading plugin');
+	onunload() {
 
 		// Clear the auto-refresh interval timer to prevent memory leaks
 		if (this.refreshIntervalId !== null) {
@@ -362,7 +370,7 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 			new Notice('Could not create a new leaf for the view');
 			return;
 		}
-		workspace.revealLeaf(leaf);
+		await workspace.revealLeaf(leaf);
 	}
 
 	async refreshView() {
@@ -397,24 +405,23 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 				}
 			} else {
 				// If the view doesn't have the expected method, recreate it
-				console.log("[CFN] View is not a CurrentFolderNotesDisplayView, recreating view");
 				leaf.detach();
 				await this.activateView();
 			}
 		} else if (leaves.length === 0) {
 			// console.log("[CFN] No view found, creating new one");
-			this.activateView();
+			void this.activateView();
 		}
 	}
 
 	async loadSettings() {
-		const data: any = await this.loadData() ?? {};
+		const data = (await this.loadData() ?? {}) as Partial<CurrentFolderNotesDisplaySettings> & Record<string, unknown>;
 		const isLegacyFilterMismatch = data.filterMismatchBehavior === undefined && data.showAllFilesOnFilterMismatch !== undefined;
 		if (isLegacyFilterMismatch) {
 			data.filterMismatchBehavior = data.showAllFilesOnFilterMismatch ? 'allFiles' : 'backlinks';
 		}
 		delete data.showAllFilesOnFilterMismatch;
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
+		this.settings = Object.assign({} as CurrentFolderNotesDisplaySettings, DEFAULT_SETTINGS, data);
 		// Ignore unknown values from old/edited data files: keep the schema valid without
 		// touching legacy fields (styleMode is kept for reading but no longer used by the UI).
 		if (!isThemeGroup(this.settings.themeGroup)) {
@@ -502,7 +509,8 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 	private isVaultDark(): boolean {
 		// Obsidian toggles theme-dark/theme-light on <body> live; default to dark.
-		return document.body.classList.contains('theme-dark') || !document.body.classList.contains('theme-light');
+		// activeDocument: theme classes are synced to every window body (incl. popouts).
+		return activeDocument.body.classList.contains('theme-dark') || !activeDocument.body.classList.contains('theme-light');
 	}
 
 	/**
@@ -597,7 +605,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				const task = this.readQueue.shift();
 				if (task) {
 					this.activeReads++;
-					task().finally(() => {
+					void task().finally(() => {
 						this.activeReads--;
 						void this.processReadQueue();
 					});
@@ -664,7 +672,6 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 	async safeOpenFile(file: TFile, options?: { line?: number }): Promise<void> {
 		const refreshed = this.app.vault.getAbstractFileByPath(file.path);
 		if (!refreshed || !(refreshed instanceof TFile)) {
-			console.log('[CFN] Skipping openFile: file no longer exists', file.path);
 			return;
 		}
 
@@ -695,7 +702,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		const p = container.createEl('p');
 		p.classList.add('basic-heading');
 		p.classList.add(`heading-level-${headingLevel}`);
-		p.createEl('span', { cls: 'heading-text', text: headingText });
+		p.createSpan({ cls: 'heading-text', text: headingText });
 
 		if (line !== undefined) {
 			p.dataset.line = String(line);
@@ -708,7 +715,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		// Shared heading-jump path: outline rows and waveform bars both use this.
 		p.addEventListener('click', (event) => {
 			event.preventDefault();
-			this.safeOpenFile(file, line !== undefined ? { line } : undefined);
+			void this.safeOpenFile(file, line !== undefined ? { line } : undefined);
 			const selection = window.getSelection();
 			if (selection) {
 				selection.removeAllRanges();
@@ -843,7 +850,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		}
 		let titleEl = titleHost.querySelector<HTMLElement>('.current-note-title');
 		if (!titleEl) {
-			titleEl = titleHost.createEl('div', { cls: 'current-note-title' });
+			titleEl = titleHost.createDiv({ cls: 'current-note-title' });
 		}
 		// Departure board shows the tail after a dash as the flap headline, others the full basename.
 		titleEl.setText(variant === 'departure-board' ? boardTitle(file.basename) : file.basename);
@@ -851,7 +858,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		// Identity mono labels (tracklist / ink colophon) ride along under the title.
 		this.buildVariantTitleExtras(section, variant);
 
-		section.createEl('div', {
+		section.createDiv({
 			cls: 'folder-section-header',
 			text: 'CURRENT NOTE OUTLINE'
 		});
@@ -863,19 +870,21 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 		if (lazy) {
 			// Add a loading indicator
-			const loadingEl = section.createEl('div', {
+			const loadingEl = section.createDiv({
 				cls: 'loading-indicator',
 				text: 'Loading outline...'
 			});
 
-			const outlineTimerId = window.setTimeout(async () => {
+			const outlineTimerId = window.setTimeout(() => {
 				this.pendingTimers.delete(outlineTimerId);
 				if (this.disposed || !this.contentEl.isConnected) {
 					return;
 				}
 				loadingEl.remove();
-				await this.fillOutline(section, file, variant);
-				this.applyCurrentHeadingIndicator();
+				void (async () => {
+					await this.fillOutline(section, file, variant);
+					this.applyCurrentHeadingIndicator();
+				})();
 			}, 10);
 			this.pendingTimers.add(outlineTimerId);
 		} else {
@@ -942,7 +951,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 	/** Mono labels under the note title that only exist in identity dark variants. */
 	private buildVariantTitleExtras(section: HTMLElement, variant: CfnVariantName): void {
 		if (variant === 'tracklist') {
-			const label = section.createEl('div', { cls: 'track-label' });
+			const label = section.createDiv({ cls: 'track-label' });
 			// TRACK number = the current row's .file-number (name-derived), not the sort
 			// position — the two drift apart, and ◆ passes through verbatim as TRACK ◆.
 			const track = this.currentFilePosition >= 0 ? ` · TRACK ${this.currentFileRowNumber()}` : '';
@@ -952,19 +961,19 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			if (this.currentFilePosition >= 0) {
 				const number = this.currentFileRowNumber();
 				const part = number === '◆' ? '◆' : toRoman(Number(number));
-				const colophon = section.createEl('div', { cls: 'ink-colophon' });
+				const colophon = section.createDiv({ cls: 'ink-colophon' });
 				colophon.setText(`PART ${part} · SCENE 01`);
 			}
 		}
 	}
 
 	private buildScrubReaderFrame(section: HTMLElement): void {
-		const waveStrip = section.createEl('div', { cls: 'wave-strip' });
+		const waveStrip = section.createDiv({ cls: 'wave-strip' });
 		// The bars are decorative <i>s; assistive tech reads the strip's caption instead
 		// (individual bars carry no focus ring or role on purpose).
 		const caption = section.querySelector<HTMLElement>('.folder-section-header')?.textContent?.trim();
 		if (caption) waveStrip.setAttribute('aria-label', caption);
-		const posRow = section.createEl('div', { cls: 'pos-row' });
+		const posRow = section.createDiv({ cls: 'pos-row' });
 		// Placeholder: even-height bars until the queued content read derives real section lengths.
 		this.renderWaveBars(waveStrip, computeWaveBars([]), null);
 		this.renderNnPosRow(posRow, null);
@@ -979,7 +988,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			const heading = headings[index < layout.barSection.length ? layout.barSection[index] : -1];
 			if (file && heading) {
 				bar.title = heading.text;
-				bar.addEventListener('click', () => this.safeOpenFile(file, { line: heading.line }));
+				bar.addEventListener('click', () => void this.safeOpenFile(file, { line: heading.line }));
 			}
 		});
 		this.applyWaveState(waveStrip, null);
@@ -1037,9 +1046,9 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		const index = activeIndex === null ? 0 : Math.min(Math.max(activeIndex, 0), headings.length - 1);
 
 		const makeBtn = (text: string, target: number): void => {
-			const btn = posRow.createEl('span', { cls: 'pos-btn', text });
+			const btn = posRow.createSpan({ cls: 'pos-btn', text });
 			if (target >= 0 && target < headings.length) {
-				btn.addEventListener('click', () => this.safeOpenFile(file, { line: headings[target].line }));
+				btn.addEventListener('click', () => void this.safeOpenFile(file, { line: headings[target].line }));
 			} else {
 				btn.classList.add('is-edge');
 			}
@@ -1047,13 +1056,13 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 		makeBtn('‹', index - 1);
 		if (index - 1 >= 0) {
-			posRow.createEl('span', { cls: 'pos-seg', text: headings[index - 1].text });
-			posRow.createEl('span', { cls: 'pos-dot', text: '·' });
+			posRow.createSpan({ cls: 'pos-seg', text: headings[index - 1].text });
+			posRow.createSpan({ cls: 'pos-dot', text: '·' });
 		}
-		posRow.createEl('span', { cls: 'pos-seg is-current', text: headings[index].text });
+		posRow.createSpan({ cls: 'pos-seg is-current', text: headings[index].text });
 		if (index + 1 < headings.length) {
-			posRow.createEl('span', { cls: 'pos-dot', text: '·' });
-			posRow.createEl('span', { cls: 'pos-seg', text: headings[index + 1].text });
+			posRow.createSpan({ cls: 'pos-dot', text: '·' });
+			posRow.createSpan({ cls: 'pos-seg', text: headings[index + 1].text });
 		}
 		makeBtn('›', index + 1);
 	}
@@ -1108,7 +1117,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		if (this.disposed || !this.contentEl.isConnected) return;
 		if (!this.outlineVisible) return;
 		if (file.path !== this.outlineFilePath) return;
-		const section = this.contentEl.querySelector('.outline-section') as HTMLElement | null;
+		const section = this.contentEl.querySelector<HTMLElement>('.outline-section') ?? null;
 		if (!section) return;
 		if (!force && this.computeHeadingSignature(file, cache) === this.lastOutlineSignature) return;
 
@@ -1142,26 +1151,27 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		}
 		if (!md || md.file?.path !== filePath) return null;
 
-		const file = md.file as TFile;
+		const file = md.file;
 		const headings = (this.plugin ? (getHeadingCoreApi()?.getRawHeadings(file) ?? (this.app.metadataCache.getFileCache(file)?.headings ?? [])) : (this.app.metadataCache.getFileCache(file)?.headings ?? []));
 		if (!headings || headings.length === 0) return null;
 
 		let scroller: HTMLElement | null = null;
-		const isPreview = (md as any).currentMode?.type === 'preview';
+		const mdv = md as unknown as MarkdownViewInternals;
+		const isPreview = mdv.currentMode?.type === 'preview';
 		let cm: { scrollDOM?: HTMLElement; lineBlockAt?: (pos: number) => { top: number } } | null = null;
 
 		if (!isPreview) {
 			cm = (md.editor as unknown as { cm?: { scrollDOM?: HTMLElement; lineBlockAt?: (pos: number) => { top: number } } })?.cm ?? null;
-			scroller = (cm?.scrollDOM as HTMLElement | undefined) ?? (((md as any).editMode?.containerEl)?.querySelector('.cm-scroller') as HTMLElement | null) ?? null;
+			scroller = (cm?.scrollDOM) ?? (mdv.editMode?.containerEl?.querySelector('.cm-scroller') as HTMLElement | null) ?? null;
 		} else {
-			scroller = (((md as any).previewMode?.containerEl) as HTMLElement | undefined) ?? (md.contentEl?.querySelector('.markdown-preview-view') as HTMLElement | null) ?? null;
+			scroller = mdv.previewMode?.containerEl ?? (md.contentEl?.querySelector('.markdown-preview-view')) ?? null;
 		}
 		if (!scroller) return null;
 
 		let offsets: number[] = [];
 		if (!isPreview) {
 			try {
-				const contentOffset = (((md as any).editMode?.containerEl)?.querySelector('.cm-contentContainer') as HTMLElement | null)?.offsetTop || 0;
+				const contentOffset = (mdv.editMode?.containerEl?.querySelector('.cm-contentContainer') as HTMLElement | null)?.offsetTop || 0;
 				for (const h of headings) {
 					const top = cm?.lineBlockAt?.(h.position.start.offset)?.top;
 					if (top === undefined || top === null) return null;
@@ -1174,10 +1184,10 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			const dom = Array.from(scroller.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6'));
 			if (dom.length !== headings.length) return null;
 			const rect = scroller.getBoundingClientRect();
-			offsets = dom.map((el) => el.getBoundingClientRect().top - rect.top + (scroller as HTMLElement).scrollTop);
+			offsets = dom.map((el) => el.getBoundingClientRect().top - rect.top + (scroller).scrollTop);
 		}
 
-		const idx = findCurrentHeadingIndexByScroll(offsets, (scroller as HTMLElement).scrollTop);
+		const idx = findCurrentHeadingIndexByScroll(offsets, (scroller).scrollTop);
 		if (idx < 0) return null;
 		return headings[idx].position?.start?.line ?? null;
 	}
@@ -1323,7 +1333,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		}
 
 		// Show current folder path
-		const pathDisplay = headerContainer.createEl('div', {
+		headerContainer.createDiv({
 			cls: 'folder-path-display',
 			text: parentFolderPath
 		});
@@ -1340,7 +1350,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			return;
 		}
 
-		files = folder.children.filter((file: any) => file instanceof TFile) as TFile[];
+		files = folder.children.filter((file): file is TFile => file instanceof TFile);
 		// console.log("[CFN] Initial files count:", files.length);
 
 		files = this.applyFilters(files, parentFolderPath);
@@ -1352,7 +1362,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		if (files.length === 0 && hasIncludeFilter) {
 			if (this.plugin.settings.filterMismatchBehavior === 'allFiles' && folder) {
 				// Re-fetch files without the include filter to show all files
-				files = this.applyFilters(folder.children.filter((file: any) => file instanceof TFile) as TFile[], parentFolderPath, true);
+				files = this.applyFilters(folder.children.filter((file): file is TFile => file instanceof TFile), parentFolderPath, true);
 			} else if (activeFile) {
 				this.showBacklinksState(container, activeFile, currentFilePath);
 				this.ensureControlBar();
@@ -1423,7 +1433,9 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				const prevNote = files[currentFileIndex - 1];
 				const prevLink = navHeader.createDiv({ cls: 'nav-link prev-note' });
 				const prevIcon = prevLink.createSpan({ cls: 'nav-icon' });
-				prevIcon.innerHTML = `<svg viewBox="0 0 100 100" class="arrow-left" width="16" height="16"><path fill="currentColor" stroke="currentColor" d="M 60,20 L 30,50 L 60,80"></path></svg>`;
+				const prevSvg = createSvg('svg', { attr: { viewBox: '0 0 100 100', class: 'arrow-left', width: '16', height: '16' } });
+				prevSvg.appendChild(createSvg('path', { attr: { fill: 'currentColor', stroke: 'currentColor', d: 'M 60,20 L 30,50 L 60,80' } }));
+				prevIcon.appendChild(prevSvg);
 				prevLink.createSpan({ cls: 'nav-direction', text: 'Previous' });
 				prevLink.createSpan({
 					cls: 'nav-title',
@@ -1431,7 +1443,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				});
 				prevLink.setAttribute('aria-label', `Previous: ${prevNote.basename}`);
 				prevLink.addEventListener('click', () => {
-					this.safeOpenFile(prevNote);
+					void this.safeOpenFile(prevNote);
 				});
 			}
 
@@ -1446,14 +1458,16 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				const nextLink = navHeader.createDiv({ cls: 'nav-link next-note' });
 				nextLink.createSpan({ cls: 'nav-direction', text: 'Next' });
 				const nextIcon = nextLink.createSpan({ cls: 'nav-icon' });
-				nextIcon.innerHTML = `<svg viewBox="0 0 100 100" class="arrow-right" width="16" height="16"><path fill="currentColor" stroke="currentColor" d="M 40,20 L 70,50 L 40,80"></path></svg>`;
+				const nextSvg = createSvg('svg', { attr: { viewBox: '0 0 100 100', class: 'arrow-right', width: '16', height: '16' } });
+				nextSvg.appendChild(createSvg('path', { attr: { fill: 'currentColor', stroke: 'currentColor', d: 'M 40,20 L 70,50 L 40,80' } }));
+				nextIcon.appendChild(nextSvg);
 				nextLink.createSpan({
 					cls: 'nav-title',
 					text: fileNumber(nextNote.basename)
 				});
 				nextLink.setAttribute('aria-label', `Next: ${nextNote.basename}`);
 				nextLink.addEventListener('click', () => {
-					this.safeOpenFile(nextNote);
+					void this.safeOpenFile(nextNote);
 				});
 			}
 
@@ -1499,7 +1513,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 		// Always show flat list view
 		const listContainer = mainContent.createDiv({ cls: 'notes-flat-list' });
-		listContainer.createEl('div', {
+		listContainer.createDiv({
 			cls: 'folder-section-header',
 			text: 'FOLDER NOTES'
 		});
@@ -1535,7 +1549,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				// Only load outlines if explicitly enabled
 				if (this.plugin.settings.includeListFileOutlines) {
 					// Add a placeholder initially
-					const outlinePlaceholder = fileContainer.createEl('div', {
+					const outlinePlaceholder = fileContainer.createDiv({
 						cls: 'outline-placeholder',
 						text: 'Loading outline...'
 					});
@@ -1579,14 +1593,14 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 					if (this.disposed || !this.contentEl.isConnected) {
 						return;
 					}
-					processBatch(endIdx);
+					void processBatch(endIdx);
 				}, 50);
 				this.pendingTimers.add(batchTimerId);
 			}
 
 			// Show message if we're not displaying all files
 			if (hasMoreFiles && endIdx === displayedFiles.length) {
-				listContainer.createEl('div', {
+				listContainer.createDiv({
 					cls: 'more-files-message',
 					text: `Showing ${MAX_FILES_DISPLAY} of ${files.length} notes. Use filters to narrow results.`
 				});
@@ -1594,7 +1608,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		};
 
 		// Start processing the first batch
-		processBatch(0);
+		void processBatch(0);
 
 		// Apply display classes
 		container.classList.add('compact-mode'); // Always use compact mode
@@ -1625,7 +1639,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				titleText = cachedTitle;
 			} else {
 				const titleCased = bareTitle.replace(/\w\S*/g, (txt: string) => {
-					return txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase();
+					return txt.charAt(0).toUpperCase() + txt.slice(1).toLowerCase();
 				});
 				this.titleCaseCache.set(bareTitle, titleCased);
 				titleText = titleCased;
@@ -1689,7 +1703,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 		// Add click handler to open the file
 		a.addEventListener('click', () => {
-			this.safeOpenFile(file);
+			void this.safeOpenFile(file);
 		});
 	}
 
@@ -1742,22 +1756,23 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 				cls: 'empty-state-subtext'
 			});
 
-			const outlineSection = container.createEl('div', { cls: 'outline-section' });
+			const outlineSection = container.createDiv({ cls: 'outline-section' });
 			outlineSection.dataset.outlineFile = currentFilePath;
 			this.lastHighlightedLine = null;
 
 			// Add a loading indicator
-			const loadingEl = emptyStateDiv.createEl('div', {
+			const loadingEl = emptyStateDiv.createDiv({
 				cls: 'loading-indicator',
 				text: 'Loading outline...'
 			});
 
 			// Load content asynchronously with timeout to prevent blocking UI
-			const emptyStateTimerId = window.setTimeout(async () => {
+			const emptyStateTimerId = window.setTimeout(() => {
 				this.pendingTimers.delete(emptyStateTimerId);
 				if (this.disposed || !this.contentEl.isConnected) {
 					return;
 				}
+				void (async () => {
 				try {
 					const fileContent = await this.app.vault.cachedRead(activeFile);
 					if (this.disposed || !this.contentEl.isConnected) {
@@ -1786,6 +1801,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 					console.error("Error loading outline:", err);
 					loadingEl.setText("Failed to load outline");
 				}
+				})();
 			}, 10);
 			this.pendingTimers.add(emptyStateTimerId);
 		}
@@ -1855,7 +1871,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		}
 
 		const listContainer = container.createDiv({ cls: 'notes-flat-list' });
-		listContainer.createEl('div', {
+		listContainer.createDiv({
 			cls: 'folder-section-header',
 			text: headerText
 		});
@@ -1882,7 +1898,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		}
 
 		if (files.length > MAX_FILES_DISPLAY) {
-			listContainer.createEl('div', {
+			listContainer.createDiv({
 				cls: 'more-files-message',
 				text: `Showing ${MAX_FILES_DISPLAY} of ${files.length} notes.`
 			});
@@ -1945,9 +1961,11 @@ class CurrentFolderNotesDisplaySettingTab extends PluginSettingTab {
 		super(app, plugin);
 		this.plugin = plugin;
 		// Create a debounced save function that waits 300ms before saving
-		this.debouncedSave = debounce(async () => {
-			await this.plugin.saveSettings();
-			this.plugin.refreshView();
+		this.debouncedSave = debounce(() => {
+			void (async () => {
+				await this.plugin.saveSettings();
+				void this.plugin.refreshView();
+			})();
 		}, 300, false);
 	}
 
@@ -2194,7 +2212,7 @@ class CurrentFolderNotesDisplaySettingTab extends PluginSettingTab {
 				.setButtonText('Refresh Now')
 				.setCta()
 				.onClick(() => {
-					this.plugin.refreshView();
+					void this.plugin.refreshView();
 					new Notice('Current Folder Notes panel refreshed');
 				}));
 	}
