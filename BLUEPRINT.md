@@ -15,7 +15,7 @@ Regenerate an icon with: ./scripts/generate-blueprint-icons.sh --slug <slug> --f
 title: Current Folder Notes
 one_liner: An Obsidian plugin that turns the current folder into a sidebar pane — chapter-sorted notes, filters, and a live outline of headings.
 status: active
-updated: 2026-12-09
+updated: 2026-12-20
 discord_channel: https://discord.com/channels/1486966847810043924/1518184763599491112
 ---
 
@@ -25,9 +25,19 @@ discord_channel: https://discord.com/channels/1486966847810043924/15181847635994
 - The theme system now answers to a written constitution, `DESIGN.md`, which sits alongside the code as a source of truth: hybrid shape (a utility shelf doing a job + a mood shelf kept for character), one-sentence constraint per theme, a device registry, an interaction-skeleton contract, a movement lineage table, and a review checklist now grown to six gates (the newest is Touch). The v1 fix queue in it is fully landed, §3 declares a positional-inference state model (§5's law 3 amended to allow declared inferences), §4 gives the interaction skeleton ownership of the platform touch floors, and §7 rules that `classic` takes them on touch only — its desktop replica guarantee stands.
 - Roster: 6 numbered themes — typographic (Read: word-bars/leader-dots), a single numeral cross on book plates (Scan; the book-plates × flat-deck merge), Status as a departure-board + re-hud pair (Monitor), scrub-reader (Navigate), mood themes tracklist and ink-vermilion — plus `classic`, a frozen pre-feature snapshot exempt from the budgets, verified pixel-true via a computed-style harness. Archived: reading-player, edge-tabs, swiss-index, flat-deck (−679 lines, dead CSS/TS purged).
 - The honesty law carries, with read state inferred from position by declaration: every displayed number/status is real panel data — the re-hud shows real "CHAPTER n OF m" progress plus restored ✓/○ read/due glyphs (before the current chapter = read, the current = here, after = due), the departure board's READ/DUE/● HERE status column derives from the same position model, unnumbered files get a real ◆ (never a padded position), the chapter heuristic is date/timestamp-guarded, and TRACK/PART labels agree with row numbers. All of it computed in one pure helper, `readingState(index, currentIndex)`. Settings: `themeGroup` (default `typographic`), `themeVariantIndex`, `headingMarker`, `showWordCounts` (5 word-count variants; the board is not one of them).
-- Latest: the outline's current-heading indicator is scroll-first (mirroring the peer plugin obsidian-sticky-headings-no-flicker) instead of cursor-only — pure `findCurrentHeadingIndexByScroll`/`createScrollThrottle` helpers in currentHeading.ts, a 50 ms coalesced capture-phase scroll listener on the active MarkdownView (re-attached on active-leaf/layout change, with a markdown-leaf-scan fallback so it works when the outline drawer holds focus on mobile), pixel-offset resolution in edit (cm.lineBlockAt) and preview (rendered heading rects, count-mismatch → cursor fallback), detached on unload. Tests 53/53 (12 new); deployed to the Novel-Writing vault (data.json untouched). Open: settings label still says "cursor is under", mobile smoke test pending, cursor-vs-viewport toggle deferred. The is-mobile touch floors from 12-08 stand (44px tap floors, font ramp, hover wraps, classic on touch only).
+- Release-ready for the community-plugin review: the fixes that un-block 1.7.17 are in — runtime-injected `<style>` elements removed with their rules ported into styles.css (settings-tab rules scoped under a `cfn-settings` class), an eslint 9 + eslint-plugin-obsidianmd flat config that gates at 0 errors (3 accepted deprecation-advisory warnings), node:module's builtinModules replacing the builtin-modules devDep, and one cleanup commit closing the promise/timer/typing/console findings (void prefixes, awaited revealLeaf, async-IIFE debouncer, window.setTimeout + test window shim, createSvg instead of innerHTML, typed heading-core EventRef + Window[HEADING_CORE_KEY] augmentation, activeDocument for theme/visibility). The release workflow now goes tag push → npm ci/lint/test/build → actions/attest@v4 on main.js/manifest.json/styles.css → draft gh release titled with the bare version. Next release is 1.7.17 (1.7.16 already published upstream), built and deployed to the Novel-Writing vault; pending: merge feat/peer-shared-heading-core to master + tag push. Still open: the stale "cursor is under" settings label, a mobile smoke test.
 
 ## Log
+
+### 2026-12-20 — Release-readiness: lint gate, release workflow, v1.7.17
+
+Obsidian's community-plugin review failed 1.7.15, so 9 commits fixed everything it flagged, landing at bd95f7c: the two runtime-injected `<style>` elements are gone with their rules ported into styles.css (settings-tab rules scoped under a `cfn-settings` class), eslint 9 + eslint-plugin-obsidianmd flat config and a lint script gate at 0 errors (3 accepted deprecation-advisory warnings), the builtin-modules devDep was replaced with node:module's builtinModules, and one cleanup commit closed the remaining promise/timer/typing/console findings (void prefixes, awaited revealLeaf, an async-IIFE debouncer, window.setTimeout plus a test window shim, createSvg instead of innerHTML, typed heading-core EventRef + Window[HEADING_CORE_KEY] augmentation, activeDocument for theme/visibility).
+
+`.github/workflows/release.yml` is rewritten: a tag push runs npm ci / lint / test / build, attests main.js, manifest.json and styles.css with actions/attest@v4, then opens a draft gh release titled with the bare version. Version bumped to 1.7.17 (1.7.16 was already published upstream) and the build deployed to the Novel-Writing vault (data.json untouched); branch pushed to origin.
+
+Next: merge feat/peer-shared-heading-core to master and push the v1.7.17 tag.
+
+https://discord.com/channels/1486966847810043924/1584099111638929599
 
 ### 2026-12-09 — Scroll-first current-heading tracking
 
