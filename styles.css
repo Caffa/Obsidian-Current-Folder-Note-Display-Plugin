@@ -42,6 +42,7 @@
     cursor: pointer;
     color: var(--text-muted);
     text-decoration: none;
+    font-weight: 500;
     font-size: var(--font-ui-small);
     transition: color 0.05s ease, border-left-color 0.1s ease;
     position: relative;
@@ -53,6 +54,11 @@
     color: var(--text-normal);
     font-weight: var(--font-medium);
     border-left: 2px solid var(--text-accent);
+}
+
+/* Bold current row (was runtime-injected; moved here when the <style> element was removed) */
+.folder-notes-style.current-file {
+    font-weight: bold;
 }
 
 /* Base heading styling */
@@ -111,11 +117,43 @@
 .hover-style-file {
     color: var(--text-normal);
     background-color: transparent;
+    text-decoration: underline;
 }
 
 .hover-style-heading {
     color: var(--text-normal);
     background-color: transparent;
+    font-style: italic;
+}
+
+/* Settings tab styling, scoped to this plugin's settings tab (the tab container
+ * carries the cfn-settings class; see CurrentFolderNotesDisplaySettingTab.display) */
+.cfn-settings .settings-section {
+    margin-bottom: 24px;
+    border-bottom: 1px solid var(--background-modifier-border);
+    padding-bottom: 16px;
+}
+
+.cfn-settings .settings-section-header {
+    margin-bottom: 12px;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text-normal);
+}
+
+.cfn-settings .settings-section-description {
+    margin-bottom: 12px;
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.cfn-settings .setting-item {
+    border-top: none !important;
+    padding-top: 12px !important;
+}
+
+.cfn-settings .setting-item-description {
+    font-size: 12px !important;
 }
 
 /* Panel container styling */
@@ -994,8 +1032,8 @@
 /* The old "★" marker on the current note, via the preserved title span */
 .view-content[data-cfn-group="classic"] .folder-notes-style.current-file {
     color: var(--text-normal);
-    /* font-weight stays unset: the runtime-injected `.current-file { font-weight: bold }`
-     * carried the pre-feature bold, and a declaration here would out-rank it */
+    /* font-weight comes from the section-1 rule `.folder-notes-style.current-file
+     * { font-weight: bold }` (the old runtime-injected bold) */
     border-left: 2px solid var(--text-accent);
 }
 

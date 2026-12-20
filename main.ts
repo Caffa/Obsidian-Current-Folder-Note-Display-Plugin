@@ -199,9 +199,6 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 	async onload() {
 		await this.loadSettings();
 
-		// Load custom styles
-		this.loadStyles();
-
 		// This adds a settings tab so the user can configure various aspects of the plugin
 		this.addSettingTab(new CurrentFolderNotesDisplaySettingTab(this.app, this));
 
@@ -441,30 +438,6 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 
 	async saveSettings() {
 		await this.saveData(this.settings);
-	}
-
-	// Add this method to load styles
-	loadStyles() {
-		// Load styles from the plugin's styles.css
-		const styleEl = document.createElement('style');
-		styleEl.id = 'current-folder-notes-styles';
-		document.head.appendChild(styleEl);
-
-		// Register the stylesheet to be removed when the plugin unloads
-		this.register(() => styleEl.remove());
-
-		// Load the CSS file from the plugin directory
-		this.loadData().then(data => {
-			// You can add default styles here if needed
-			const defaultStyles = `
-				.folder-notes-style { font-weight: 500; }
-				.folder-notes-style.current-file { font-weight: bold; }
-				.hover-style-file { text-decoration: underline; }
-				.hover-style-heading { font-style: italic; }
-				/* Add more default styles as needed */
-			`;
-			styleEl.textContent = defaultStyles;
-		});
 	}
 }
 
@@ -1354,9 +1327,6 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			cls: 'folder-path-display',
 			text: parentFolderPath
 		});
-		pathDisplay.style.fontSize = 'var(--font-smaller)';
-		pathDisplay.style.marginBottom = '10px';
-		pathDisplay.style.wordBreak = 'break-word';
 
 		// Get and filter files
 		const folder = this.app.vault.getAbstractFileByPath(parentFolderPath);
@@ -1986,34 +1956,8 @@ class CurrentFolderNotesDisplaySettingTab extends PluginSettingTab {
 
 		containerEl.empty();
 
-		// Add some CSS for styling the settings
-		containerEl.createEl('style', {
-			text: `
-				.settings-section {
-					margin-bottom: 24px;
-					border-bottom: 1px solid var(--background-modifier-border);
-					padding-bottom: 16px;
-				}
-				.settings-section-header {
-					margin-bottom: 12px;
-					font-size: 16px;
-					font-weight: 600;
-					color: var(--text-normal);
-				}
-				.settings-section-description {
-					margin-bottom: 12px;
-					font-size: 13px;
-					color: var(--text-muted);
-				}
-				.setting-item {
-					border-top: none !important;
-					padding-top: 12px !important;
-				}
-				.setting-item-description {
-					font-size: 12px !important;
-				}
-			`
-		});
+		// Scope the settings styles from styles.css to this tab (cfn-settings)
+		containerEl.addClass('cfn-settings');
 
 		// Title section with plugin description
 		const titleEl = containerEl.createDiv({ cls: 'settings-section' });
