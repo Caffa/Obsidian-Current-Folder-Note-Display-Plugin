@@ -72,6 +72,15 @@ describe('sortFolderListing', () => {
 			['beta 1', 'alpha 1', 'gamma 1']
 		);
 	});
+
+	it('memoized sort produces identical results to the uncached sort', () => {
+		const names = ['Chapter 10', 'Intro', 'Chapter 2', 'Y2023 note', 'T3 scene', 'Chapter 2', 'Intro'];
+		const cached = names.map((n, i) => fakeFile(n, `book/${i}-${n}.md`));
+		const uncached = names.map((n, i) => fakeFile(n, `book/${i}-${n}.md`));
+		sortFolderListing(cached);
+		uncached.sort((a, b) => folderSortKey(a.basename) - folderSortKey(b.basename));
+		assert.deepStrictEqual(cached.map(f => f.basename), uncached.map(f => f.basename));
+	});
 });
 
 describe('applyFolderFilters', () => {

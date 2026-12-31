@@ -7,8 +7,14 @@ export interface FolderListingSettings {
 	includeSubfolderNotes: boolean;
 }
 
-/** Sort key per basename: T<number> wins, then Y<number> (+1000), else the max digit run (0 when no digits). */
-export function folderSortKey(str: string): number {
+/** Sort key per basename: T<number> wins, then Y<number> (+1000), else the max digit run (0 when no digits).
+ * `cache` memoizes keys across the comparisons of one sort call — same per-call
+ * Map semantics the original inline sort's `sortKeyCache` had. */
+export function folderSortKey(str: string, cache?: Map<string, number>): number {
+	if (cache?.has(str)) {
+		return cache.get(str)!;
+	}
+
 	const tMatches = str.match(/T(\d+)/);
 	let key: number;
 	if (tMatches) {
@@ -23,12 +29,16 @@ export function folderSortKey(str: string): number {
 		}
 	}
 
+	cache?.set(str, key);
 	return key;
 }
 
-/** In-place, stable sort — the exact order the pane's file listing displays. */
+/** In-place, stable sort — the exact order the pane's file listing displays.
+ * Sort keys are memoized for the duration of this call only (fresh Map per sort,
+ * mirroring the original per-render `sortKeyCache`). */
 export function sortFolderListing(files: TFile[]): void {
-	files.sort((a, b) => folderSortKey(a.basename) - folderSortKey(b.basename));
+	const sortKeyCache = new Map<string, number>();
+	files.sort((a, b) => folderSortKey(a.basename, sortKeyCache) - folderSortKey(b.basename, sortKeyCache));
 }
 
 export function titleMatchesFilters(settings: FolderListingSettings, basename: string, skipIncludeFilter = false): boolean {
