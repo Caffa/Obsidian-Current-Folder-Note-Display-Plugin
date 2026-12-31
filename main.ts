@@ -43,6 +43,7 @@ import {
 	type CfnThemeGroup,
 	type CfnVariantName,
 } from './themeVariants';
+import { applyFolderFilters, sortFolderListing, titleMatchesFilters } from './folderListing';
 
 interface CurrentFolderNotesDisplaySettings {
 	excludeTitlesFilter: string;
@@ -225,6 +226,23 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 			name: 'Open Pane',
 			callback: () => {
 				void this.activateView();
+			}
+		});
+
+		// Hotkey-twin of the in-pane previous/next pills: navigate the folder listing
+		// in its displayed order. No default hotkeys — bind them in Settings > Hotkeys.
+		this.addCommand({
+			id: 'go-to-previous-file-in-folder-listing',
+			name: 'Go to previous file in folder listing',
+			callback: () => {
+				void this.stepFolderListing(-1);
+			}
+		});
+		this.addCommand({
+			id: 'go-to-next-file-in-folder-listing',
+			name: 'Go to next file in folder listing',
+			callback: () => {
+				void this.stepFolderListing(1);
 			}
 		});
 
@@ -411,6 +429,39 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 		} else if (leaves.length === 0) {
 			// console.log("[CFN] No view found, creating new one");
 			void this.activateView();
+		}
+	}
+
+	/** The exact ordered listing the pane shows, without needing the pane open. [] = nothing to navigate. */
+	buildFolderListing(activeFile: TFile): TFile[] {
+		const slash = activeFile.path.lastIndexOf('/');
+		const parentFolderPath = slash > 0 ? activeFile.path.substring(0, slash) : '';
+		if (!parentFolderPath) return []; // root is never listed (pane shows the root warning)
+		const folder = this.app.vault.getAbstractFileByPath(parentFolderPath);
+		if (!(folder instanceof TFolder)) return [];
+		let files = folder.children.filter((f): f is TFile => f instanceof TFile);
+		files = applyFolderFilters(this.settings, files, parentFolderPath);
+		const hasIncludeFilter = this.settings.includeTitleFilter.length > 0;
+		if (files.length === 0 && hasIncludeFilter && this.settings.filterMismatchBehavior === 'allFiles') {
+			files = applyFolderFilters(this.settings, folder.children.filter((f): f is TFile => f instanceof TFile), parentFolderPath, true);
+		}
+		// files.length === 0 here also covers the 'backlinks' fallback state → command no-ops
+		sortFolderListing(files);
+		return files;
+	}
+
+	private async stepFolderListing(delta: 1 | -1): Promise<void> {
+		const activeFile = this.app.workspace.getActiveFile();
+		if (!activeFile) return;
+		const files = this.buildFolderListing(activeFile);
+		const idx = files.findIndex((f) => f.path === activeFile.path);
+		if (idx === -1) return; // filtered out / fallback state — MUST check before indexing
+		const target = files[idx + delta];
+		if (!target) return; // already at first/last
+		try {
+			await this.app.workspace.getLeaf(false).openFile(target); // same open path as safeOpenFile
+		} catch (err) {
+			console.error('[CFN] folder-listing step failed:', err);
 		}
 	}
 
@@ -1376,33 +1427,8 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			return;
 		}
 
-		// Sort files by name/sequence (with cached sort keys for performance)
-		const sortKeyCache = new Map<string, number>();
-
-		const getSortKey = (str: string): number => {
-			if (sortKeyCache.has(str)) {
-				return sortKeyCache.get(str)!;
-			}
-
-			const tMatches = str.match(/T(\d+)/);
-			let key: number;
-			if (tMatches) {
-				key = parseInt(tMatches[1]);
-			} else {
-				const yMatches = str.match(/Y(\d+)/);
-				if (yMatches) {
-					key = parseInt(yMatches[1]) + 1000;
-				} else {
-					const matches = str.match(/\d+/g) || [];
-					key = Math.max(...matches.map(numStr => parseInt(numStr)), 0);
-				}
-			}
-
-			sortKeyCache.set(str, key);
-			return key;
-		};
-
-		files.sort((a, b) => getSortKey(a.basename) - getSortKey(b.basename));
+		// Sort files by name/sequence — shared with the prev/next commands (folderListing.ts)
+		sortFolderListing(files);
 		const currentFileIndex = files.findIndex(file => file.path === currentFilePath);
 
 		// List stats drive the mono labels (tracklist chapter counter / colophon part number).
@@ -1908,48 +1934,11 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 	}
 
 	private titleMatchesFilters(basename: string, skipIncludeFilter = false): boolean {
-		const lowerBasename = basename.toLowerCase();
-
-		// Check exclude filter
-		const excludeFilter = this.plugin.settings.excludeTitlesFilter;
-		if (excludeFilter && excludeFilter.length > 0) {
-			const excludeWords = excludeFilter.split(/[,\s]+/).filter(word => word.trim().length > 0)
-				.map(word => word.trim().toLowerCase());
-
-			if (excludeWords.length > 0 &&
-				excludeWords.some(word => lowerBasename.includes(word))) {
-				return false;
-			}
-		}
-
-		// Check include filter (skip if requested)
-		if (!skipIncludeFilter) {
-			const includesFilter = this.plugin.settings.includeTitleFilter;
-			if (includesFilter && includesFilter.length > 0) {
-				const includeWords = includesFilter.split(/[,\s]+/).filter(word => word.trim().length > 0)
-					.map(word => word.trim().toLowerCase());
-
-				if (includeWords.length > 0 &&
-					!includeWords.some(word => lowerBasename.includes(word))) {
-					return false;
-				}
-			}
-		}
-
-		return true;
+		return titleMatchesFilters(this.plugin.settings, basename, skipIncludeFilter);
 	}
 
 	private applyFilters(files: TFile[], parentFolderPath: string, skipIncludeFilter = false): TFile[] {
-		// Create a single-pass filter function to avoid multiple array iterations
-		return files.filter(file => {
-			// Skip files in subfolders if that setting is disabled
-			if (!this.plugin.settings.includeSubfolderNotes &&
-				file.path.substring(parentFolderPath.length + 1).includes('/')) {
-				return false;
-			}
-
-			return this.titleMatchesFilters(file.basename, skipIncludeFilter);
-		});
+		return applyFolderFilters(this.plugin.settings, files, parentFolderPath, skipIncludeFilter);
 	}
 }
 
