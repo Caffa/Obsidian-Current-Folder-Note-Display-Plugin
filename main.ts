@@ -2,6 +2,7 @@ import {
 	App,
 	CachedMetadata,
 	Debouncer,
+	HeadingCache,
 	Notice,
 	Plugin,
 	PluginSettingTab,
@@ -44,6 +45,7 @@ import {
 	type CfnVariantName,
 } from './themeVariants';
 import { applyFolderFilters, sortFolderListing, titleMatchesFilters } from './folderListing';
+import { computeRenderSignature, fileHeadingDigest, outlineVisualSignature } from './renderSignature';
 
 interface CurrentFolderNotesDisplaySettings {
 	excludeTitlesFilter: string;
@@ -99,6 +101,8 @@ interface MarkdownViewInternals {
 
 export default class CurrentFolderNotesDisplay extends Plugin {
 	settings!: CurrentFolderNotesDisplaySettings;
+	/** Bumped on settings save so a settings change always changes the render signature. */
+	renderEpoch = 0;
 	private refreshIntervalId: number | null = null;
 	private headingCore: HeadingCoreApi | null = null;
 	private headingCoreIsOwner = false;
@@ -391,7 +395,7 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 		await workspace.revealLeaf(leaf);
 	}
 
-	async refreshView() {
+	async refreshView(force = false) {
 		if (!this.app.workspace.layoutReady) {
 			return;
 		}
@@ -417,7 +421,7 @@ export default class CurrentFolderNotesDisplay extends Plugin {
 			// Check if view is an instance of CurrentFolderNotesDisplayView
 			if (view && view instanceof CurrentFolderNotesDisplayView) {
 				try {
-					await view.displayNotesInCurrentFolder();
+					await view.displayNotesInCurrentFolder(force);
 				} catch (err) {
 					console.error('[CFN] displayNotesInCurrentFolder failed:', err);
 				}
@@ -510,6 +514,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 	private pendingTimers = new Set<number>();
 	outlineFilePath: string | null = null;
 	lastOutlineSignature: string | null = null;
+	private lastRenderSignature: string | null = null;
 	private outlineVisible = true;
 	private lastHighlightedLine: number | null = null;
 	private debouncedOutlineUpdate: Debouncer<[TFile, CachedMetadata | null], void>;
@@ -629,7 +634,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		settings.themeGroup = next;
 		settings.themeVariantIndex = 0;
 		await this.plugin.saveSettings();
-		await this.plugin.refreshView();
+		await this.plugin.refreshView(true);
 	}
 
 	private async cycleVariant(): Promise<void> {
@@ -637,7 +642,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		const settings = this.plugin.settings;
 		settings.themeVariantIndex = (this.variantIndexInGroup + 1) % this.variantCount;
 		await this.plugin.saveSettings();
-		await this.plugin.refreshView();
+		await this.plugin.refreshView(true);
 	}
 
 	// ================= read queue (shared by outlines, word counts, waveforms) =================
@@ -709,6 +714,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 	async onClose() {
 		this.disposed = true;
+		this.lastRenderSignature = null;
 		this.plugin.unregisterOutlineView(this);
 		this.clearCurrentHeadingHighlight();
 		for (const timerId of this.pendingTimers) {
@@ -740,14 +746,6 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 
 	// main.ts
 
-	computeHeadingSignature(file: TFile, cache: CachedMetadata | null): string {
-		const resolvedCache = cache ?? this.app.metadataCache.getFileCache(file);
-		if (!resolvedCache || !resolvedCache.headings || resolvedCache.headings.length === 0) {
-			return '';
-		}
-		return resolvedCache.headings.slice(0, MAX_HEADINGS).map(h => `${h.level}:${h.heading}:${h.position?.start?.line ?? -1}`).join('|');
-	}
-
 	/** One outline heading row: `<p class="basic-heading heading-level-N"><span class="heading-text">…</span></p>`. */
 	private createHeadingRow(container: HTMLElement, headingText: string, headingLevel: number, line: number | undefined, addExtraHeadingCSS: boolean, file: TFile): HTMLElement {
 		const p = container.createEl('p');
@@ -766,7 +764,10 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		// Shared heading-jump path: outline rows and waveform bars both use this.
 		p.addEventListener('click', (event) => {
 			event.preventDefault();
-			void this.safeOpenFile(file, line !== undefined ? { line } : undefined);
+			// Lines shift while typing — resolve the heading's line at click time,
+			// falling back to the build-time line.
+			const targetLine = this.resolveHeadingLineNow(file, headingText, line, headingLevel);
+			void this.safeOpenFile(file, targetLine !== undefined ? { line: targetLine } : undefined);
 			const selection = window.getSelection();
 			if (selection) {
 				selection.removeAllRanges();
@@ -780,6 +781,25 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			p.classList.remove('hover-style-heading');
 		};
 		return p;
+	}
+
+	// Resolve a heading's CURRENT line from the live metadata cache at click time — the
+	// build-time line goes stale while typing. Matched by display text (then level as
+	// tiebreak); among same-text duplicates the match nearest the row's build-time line
+	// wins, so clicking the second "# Scene" jumps to the second one, not the first.
+	private resolveHeadingLineNow(file: TFile, headingText: string, fallbackLine: number | undefined, level?: number): number | undefined {
+		const headings = this.app.metadataCache.getFileCache(file)?.headings ?? [];
+		const matches = headings.filter((h) => this.extractAlias(h.heading) === headingText);
+		const levelMatches = level !== undefined ? matches.filter((h) => h.level === level) : [];
+		const pool = levelMatches.length > 0 ? levelMatches : matches;
+		const chosen = fallbackLine === undefined
+			? pool[0]
+			: pool.reduce<HeadingCache | undefined>((best, h) => {
+				const line = h.position?.start?.line;
+				const bestLine = best?.position?.start?.line;
+				return line !== undefined && (bestLine === undefined || Math.abs(line - fallbackLine) < Math.abs(bestLine - fallbackLine)) ? h : best;
+			}, undefined);
+		return chosen?.position?.start?.line ?? fallbackLine;
 	}
 
 	// Optimized: Use Obsidian's metadata cache for headings when available
@@ -884,7 +904,7 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 	async buildOutlineInto(section: HTMLElement, file: TFile, lazy: boolean): Promise<void> {
 		this.outlineFilePath = file.path;
 		section.dataset.outlineFile = file.path;
-		this.lastOutlineSignature = this.computeHeadingSignature(file, null);
+		this.lastOutlineSignature = outlineVisualSignature(this.app.metadataCache.getFileCache(file)?.headings?.slice(0, MAX_HEADINGS) ?? []);
 
 		section.empty();
 		this.lastHighlightedLine = null;
@@ -1170,9 +1190,72 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		if (file.path !== this.outlineFilePath) return;
 		const section = this.contentEl.querySelector<HTMLElement>('.outline-section') ?? null;
 		if (!section) return;
-		if (!force && this.computeHeadingSignature(file, cache) === this.lastOutlineSignature) return;
+		const headings = (cache ?? this.app.metadataCache.getFileCache(file))?.headings?.slice(0, MAX_HEADINGS) ?? [];
+		if (!force && outlineVisualSignature(headings) === this.lastOutlineSignature) {
+			// Text unchanged but lines shift while typing — sync the stored line data in
+			// place (no empty()/node recreation) so the cursor highlight, wave needle and
+			// click targets stay correct on pure line shifts.
+			this.syncOutlineLinesInPlace(section, file, headings);
+			return;
+		}
 
 		void this.buildOutlineInto(section, file, false);
+	}
+
+	/** Rewrite dataset.line on heading rows to the fresh cache positions. False = a row no longer matches the cache (text/level/count drifted) — leave it to the rebuild path. */
+	private syncHeadingRowLines(rows: HTMLElement[], headings: HeadingCache[]): boolean {
+		if (rows.length !== headings.length) return false;
+		for (let i = 0; i < rows.length; i++) {
+			const row = rows[i];
+			const heading = headings[i];
+			const rowText = (row.querySelector('.heading-text')?.textContent ?? '').trim();
+			if (rowText !== this.extractAlias(heading.heading) || !row.classList.contains(`heading-level-${heading.level}`)) {
+				return false;
+			}
+			const line = heading.position?.start?.line;
+			if (line !== undefined && Number(row.dataset.line) !== line) {
+				row.dataset.line = String(line);
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Outline gate skip path: heading level+text unchanged but start lines moved while
+	 * typing. Rewrites the stored line data in place — dataset.line, outlineHeadingData,
+	 * waveLayout.sections and the inline list rows — without emptying or recreating any
+	 * node, so there is zero flicker. Wave/pos-row click closures captured the stored
+	 * entries, so those objects are mutated rather than replaced.
+	 */
+	private syncOutlineLinesInPlace(section: HTMLElement, file: TFile, headings: HeadingCache[]): void {
+		const rows = Array.from(section.querySelectorAll<HTMLElement>('.basic-heading[data-line]'));
+		if (!this.syncHeadingRowLines(rows, headings)) return;
+
+		for (let i = 0; i < this.outlineHeadingData.length && i < headings.length; i++) {
+			const line = headings[i].position?.start?.line;
+			if (line !== undefined) this.outlineHeadingData[i].line = line;
+		}
+
+		// The inline outline under the current file's row carries the same stale lines.
+		for (const container of Array.from(this.contentEl.querySelectorAll<HTMLElement>('.file-container.current[data-outline-file]'))) {
+			if (container.dataset.outlineFile !== file.path) continue;
+			const inlineRows = Array.from(container.querySelectorAll<HTMLElement>('.basic-heading[data-line]'));
+			this.syncHeadingRowLines(inlineRows, headings);
+		}
+
+		// Wave section lengths are measured on the content between heading lines — re-derive
+		// them from the shifted lines so the needle tracks the true position.
+		if (!this.waveLayout) return;
+		this.enqueueRead(async () => {
+			try {
+				const content = await this.app.vault.cachedRead(file);
+				if (this.disposed || !this.contentEl.isConnected || this.outlineFilePath !== file.path || !this.waveLayout) return;
+				this.waveLayout.sections = computeSectionLengths(content, this.outlineHeadingData.map((heading) => heading.line));
+				this.applyCurrentHeadingIndicator();
+			} catch (err) {
+				console.warn('[CFN] wave line-sync failed:', err);
+			}
+		});
 	}
 
 	private revealOutline(): void {
@@ -1324,26 +1407,28 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		}
 	}
 
-	async displayNotesInCurrentFolder(): Promise<void> {
+	async displayNotesInCurrentFolder(force = false): Promise<void> {
+		try {
+			await this.renderFolderNotes(force);
+		} catch (err) {
+			// Gate self-heal: the render signature is stored before the panel is built, so a
+			// mid-render throw (caught upstream) must not pin it — a half-rendered panel
+			// would then skip every later refresh.
+			this.lastRenderSignature = null;
+			throw err;
+		}
+	}
+
+	private async renderFolderNotes(force = false): Promise<void> {
 		if (this.disposed || !this.contentEl.isConnected) {
 			return;
 		}
 
 		// console.log("[CFN] Starting displayNotesInCurrentFolder");
-		const container = this.contentEl;
-		container.empty();
 
-		// Get display settings
-		// const displayMode = this.plugin.settings.displayMode; // Removed
-		const showNavigation = this.plugin.settings.showNavigation;
-
-		// Grouped theme system: resolve group + variant for the current settings and vault mode,
-		// stamping data-cfn-* attributes that styles.css scopes the variant rules against.
-		this.wordCountEntries = [];
-
-		// Create header
-		const headerContainer = container.createDiv({ cls: 'folder-view-header' });
-		headerContainer.createEl("h6", { text: "Current Folder Notes" });
+		// Theme resolution + pure data gathering run BEFORE the wipe so the render signature
+		// sees exactly what would render — and data-cfn-* attributes still get stamped even
+		// when the render below is skipped (unchanged signature = zero flicker).
 		this.resolveViewTheme();
 
 		// Get current file info and folder path
@@ -1368,6 +1453,85 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			}
 		}
 
+		// Get and filter files (pure — hoisted so the signature sees the exact listing).
+		const folder = parentFolderPath ? this.app.vault.getAbstractFileByPath(parentFolderPath) : null;
+		// console.log("[CFN] Found folder:", folder?.path);
+		let files: TFile[] = [];
+		// Check if include filter is set but has no matches
+		const hasIncludeFilter = this.plugin.settings.includeTitleFilter && this.plugin.settings.includeTitleFilter.length > 0;
+		if (folder && folder instanceof TFolder) {
+			files = folder.children.filter((file): file is TFile => file instanceof TFile);
+			// console.log("[CFN] Initial files count:", files.length);
+
+			files = this.applyFilters(files, parentFolderPath);
+			// console.log("[CFN] Files after filtering:", files.length);
+			// console.log("[CFN] Current filters - Include:", this.plugin.settings.includeTitleFilter, "Exclude:", this.plugin.settings.excludeTitlesFilter);
+
+			if (files.length === 0 && hasIncludeFilter && this.plugin.settings.filterMismatchBehavior === 'allFiles') {
+				// Re-fetch files without the include filter to show all files
+				files = this.applyFilters(folder.children.filter((file): file is TFile => file instanceof TFile), parentFolderPath, true);
+			}
+
+			// Sort files by name/sequence — shared with the prev/next commands (folderListing.ts)
+			sortFolderListing(files);
+		}
+
+		// Backlinks fallback state (include filter unmatched → links into the active note).
+		const showBacklinks = files.length === 0 && hasIncludeFilter &&
+			this.plugin.settings.filterMismatchBehavior !== 'allFiles' && activeFile !== null;
+
+		// Render signature: only what the panel shows (renderSignature.ts) — no mtimes, no
+		// line numbers, no object identity. Equal signature → leave every node untouched.
+		const settings = this.plugin.settings;
+		let backlinksKey = '';
+		if (showBacklinks) {
+			const sources: string[] = [];
+			for (const [sourcePath, targets] of Object.entries(this.app.metadataCache.resolvedLinks)) {
+				if (currentFilePath in targets) sources.push(sourcePath);
+			}
+			backlinksKey = sources.sort().join('|');
+		}
+		// Per displayed file: heading digest (renderSignature.ts) — level+text of every
+		// listed file's headings, plus start lines only for non-active files. Their edits
+		// refresh the row's inline outline; the active file's lines shift while typing and
+		// its row intentionally stays put.
+		const headingDigests = this.computeHeadingDigests(files.slice(0, settings.maxFilesDisplay), currentFilePath);
+		const sig = computeRenderSignature({
+			folderPath: parentFolderPath,
+			activeFilePath: currentFilePath,
+			entries: files.map((f) => ({ path: f.path, isFolder: false })),
+			headingDigests,
+			fileCount: files.length,
+			showNavigation: settings.showNavigation,
+			includeOutline: settings.includeCurrentFileOutline,
+			filtersKey: `${settings.includeTitleFilter}|${settings.excludeTitlesFilter}|${settings.includeSubfolderNotes}|${settings.filterMismatchBehavior}`,
+			sortKey: 'folderSortKey',
+			themeGroup: settings.themeGroup,
+			variantIndex: this.variantIndexInGroup,
+			vaultMode: this.isVaultDark() ? 'dark' : 'light',
+			renderEpoch: this.plugin.renderEpoch,
+			backlinksKey, // sources linking into the active note ('' outside backlinks fallback)
+		});
+		if (!force && sig === this.lastRenderSignature) {
+			// Data unchanged: keep the DOM (and its running transitions/animations) as-is;
+			// only word-count values can drift, so refresh those in place.
+			void this.refreshWordCountsInPlace();
+			return;
+		}
+		this.lastRenderSignature = sig;
+
+		const container = this.contentEl;
+		container.empty();
+
+		// Get display settings
+		// const displayMode = this.plugin.settings.displayMode; // Removed
+		const showNavigation = this.plugin.settings.showNavigation;
+		this.wordCountEntries = [];
+
+		// Create header
+		const headerContainer = container.createDiv({ cls: 'folder-view-header' });
+		headerContainer.createEl("h6", { text: "Current Folder Notes" });
+
 		// Show warning if no valid folder path found
 		if (!parentFolderPath) {
 			const warningDiv = container.createDiv({ cls: 'empty-state-message' });
@@ -1389,11 +1553,6 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			text: parentFolderPath
 		});
 
-		// Get and filter files
-		const folder = this.app.vault.getAbstractFileByPath(parentFolderPath);
-		// console.log("[CFN] Found folder:", folder?.path);
-		let files: TFile[] = [];
-
 		// Null check: folder may not exist if deleted or path is invalid
 		if (!folder || !(folder instanceof TFolder)) {
 			this.showEmptyState(container, activeFile, currentFilePath, []);
@@ -1401,24 +1560,10 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			return;
 		}
 
-		files = folder.children.filter((file): file is TFile => file instanceof TFile);
-		// console.log("[CFN] Initial files count:", files.length);
-
-		files = this.applyFilters(files, parentFolderPath);
-		// console.log("[CFN] Files after filtering:", files.length);
-		// console.log("[CFN] Current filters - Include:", this.plugin.settings.includeTitleFilter, "Exclude:", this.plugin.settings.excludeTitlesFilter);
-
-		// Check if include filter is set but has no matches
-		const hasIncludeFilter = this.plugin.settings.includeTitleFilter && this.plugin.settings.includeTitleFilter.length > 0;
-		if (files.length === 0 && hasIncludeFilter) {
-			if (this.plugin.settings.filterMismatchBehavior === 'allFiles' && folder) {
-				// Re-fetch files without the include filter to show all files
-				files = this.applyFilters(folder.children.filter((file): file is TFile => file instanceof TFile), parentFolderPath, true);
-			} else if (activeFile) {
-				this.showBacklinksState(container, activeFile, currentFilePath);
-				this.ensureControlBar();
-				return;
-			}
+		if (showBacklinks && activeFile) {
+			this.showBacklinksState(container, activeFile, currentFilePath);
+			this.ensureControlBar();
+			return;
 		}
 
 		if (files.length === 0) {
@@ -1427,8 +1572,6 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 			return;
 		}
 
-		// Sort files by name/sequence — shared with the prev/next commands (folderListing.ts)
-		sortFolderListing(files);
 		const currentFileIndex = files.findIndex(file => file.path === currentFilePath);
 
 		// List stats drive the mono labels (tracklist chapter counter / colophon part number).
@@ -1646,6 +1789,18 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 		this.ensureControlBar();
 	}
 
+	/** Heading digest per displayed file for the render signature (renderSignature.ts). */
+	private computeHeadingDigests(files: TFile[], activeFilePath: string): string[] {
+		return files.map((file) => {
+			const headings = this.app.metadataCache.getFileCache(file)?.headings ?? [];
+			return fileHeadingDigest(headings.map((h) => ({
+				level: h.level,
+				heading: this.extractAlias(h.heading),
+				line: h.position?.start?.line,
+			})), file.path !== activeFilePath);
+		});
+	}
+
 	// Helper function to create file links.
 	// Chapter links split into <span class="file-number">NN</span><span class="file-title">Title</span>;
 	// number = first digit run in the basename, else the real ◆ symbol (DESIGN.md law 3).
@@ -1742,13 +1897,51 @@ export class CurrentFolderNotesDisplayView extends ItemView {
 	}
 
 	// Rescale the word-bars so the longest chapter always spans the largest bar width.
+	// Only widths that actually changed are written — unchanged bars keep their running
+	// transitions untouched (whole-list restyle churn was visible flicker).
 	private applyWordBarEntries(): void {
 		const entries = this.wordCountEntries.filter((entry) => entry.barEl !== null && entry.count > 0);
 		if (entries.length === 0) return;
 		const maxCount = Math.max(...entries.map((entry) => entry.count));
 		for (const entry of entries) {
-			entry.barEl?.style.setProperty('width', `${wordBarWidth(entry.count, maxCount)}px`);
+			const width = `${wordBarWidth(entry.count, maxCount)}px`;
+			if (entry.barEl?.style.getPropertyValue('width') !== width) {
+				entry.barEl?.style.setProperty('width', width);
+			}
 		}
+	}
+
+	// Gate-skip path: refresh word counts in place (text + bars) without rebuilding the
+	// list. readWordCount is mtime-cached, so only genuinely changed files re-read.
+	private refreshWordCountsInPlace(): void {
+		if (this.disposed || !this.contentEl.isConnected) return;
+		if (this.wordCountEntries.length === 0) return;
+		this.enqueueRead(async () => {
+			if (this.disposed || !this.contentEl.isConnected) {
+				return;
+			}
+			let changed = false;
+			for (const entry of this.wordCountEntries) {
+				if (!entry.textEl) continue;
+				const file = this.app.vault.getAbstractFileByPath(entry.path);
+				if (!(file instanceof TFile)) continue;
+				try {
+					const count = await this.plugin.readWordCount(file);
+					if (this.disposed || !this.contentEl.isConnected) {
+						return;
+					}
+					if (entry.count === count) continue;
+					entry.count = count;
+					entry.textEl?.setText(formatWordCount(count));
+					changed = true;
+				} catch (err) {
+					console.warn('[CFN] word count read failed:', err);
+				}
+			}
+			if (changed) {
+				this.applyWordBarEntries();
+			}
+		});
 	}
 
 	// Helper method to show empty state
@@ -1953,7 +2146,8 @@ class CurrentFolderNotesDisplaySettingTab extends PluginSettingTab {
 		this.debouncedSave = debounce(() => {
 			void (async () => {
 				await this.plugin.saveSettings();
-				void this.plugin.refreshView();
+				this.plugin.renderEpoch++; // settings changes must always rebuild
+				void this.plugin.refreshView(true);
 			})();
 		}, 300, false);
 	}
@@ -2029,8 +2223,7 @@ class CurrentFolderNotesDisplaySettingTab extends PluginSettingTab {
 				.setValue(this.plugin.settings.prettyTitleCase)
 				.onChange(async (value) => {
 					this.plugin.settings.prettyTitleCase = value;
-					// No refresh needed for title case, only save
-					await this.plugin.saveSettings();
+					this.debouncedSave();
 				}));
 
 		new Setting(displayEl)
@@ -2201,7 +2394,7 @@ class CurrentFolderNotesDisplaySettingTab extends PluginSettingTab {
 				.setButtonText('Refresh Now')
 				.setCta()
 				.onClick(() => {
-					void this.plugin.refreshView();
+					void this.plugin.refreshView(true);
 					new Notice('Current Folder Notes panel refreshed');
 				}));
 	}

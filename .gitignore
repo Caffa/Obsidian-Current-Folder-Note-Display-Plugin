@@ -12,6 +12,11 @@ node_modules
 # They should be uploaded to GitHub releases instead.
 main.js
 
+# tsc emit from `tsc -noEmit false` (build.sh) — root helpers and compiled test
+# duplicates of the *.test.ts sources; node --test would run the stale copies.
+/*.js
+tests/*.js
+
 # Exclude sourcemaps
 *.map
 
